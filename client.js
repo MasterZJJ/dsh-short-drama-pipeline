@@ -1,0 +1,6048 @@
+window.__ModuleLoader__.load({
+  id: '@local/dsh-short-drama-pipeline',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    const NS = 'short-drama-pipeline';
+    const PANEL_ID = 'short-drama-pipeline';
+    const PKG_ID = '@local/dsh-short-drama-pipeline';
+    const API_BASE = '/short-drama-pipeline/api';
+    const LS_ACTIVE = 'dsh-sdp:active-project';
+    const LS_LEGACY = 'dsh-sdp:db:v1';
+    let CTX = null;
+
+    // ============================================================
+    // 文案（中文为主；英文覆盖主要界面，长提示回退中文）
+    // ============================================================
+    const DICT_ZH = {
+      panel: '短剧流水线',
+      tagline: '项目级设定 · 集级生产',
+      project: '项目',
+      episode: '集',
+      newEpisode: '新一集',
+      manage: '管理与备份',
+      exportTxt: '导出交付稿',
+      settings: '接口设置',
+      novel: '小说导入',
+      close: '关闭',
+      cancel: '取消',
+      delete: '删除',
+      confirmDelete: '再点一次删除',
+      add: '添加',
+      up: '上移',
+      down: '下移',
+      copy: '复制',
+      copied: '已复制',
+      switchTo: '切换',
+      save: '保存',
+      saved: '已保存',
+      saving: '保存中…',
+      loading: '加载中…',
+      loadFailed: '加载失败',
+      retry: '重试',
+      emptyPage: '还没有项目',
+      createFirst: '新建项目',
+      sample: '载入示例',
+      conflictTitle: '对话侧已更新这个项目',
+      conflictBody: '你本地还有未保存的修改。选择载入云端版本，或用本地覆盖云端。',
+      loadCloud: '载入云端',
+      overwriteCloud: '本地覆盖',
+      synced: '已同步对话侧更新',
+      deleteProject: '删除项目',
+      deleteEpisode: '删除这一集',
+      stageRail: '制作阶段',
+      projectGroup: '项目共享',
+      episodeGroup: '当前这一集',
+      progressLabel: '完成度',
+      scenes: '场',
+      segments: '段',
+      seconds: '秒',
+      items: '条',
+      checkSceneBody: '每场都有正文',
+      checkPrompt: '参考卡都有提示词（分镜卡可空）',
+      checkShotLength: '每段不超过 15 秒',
+      assetKind: '资产类型',
+      unsaved: '未保存',
+      stageBrief: '立项',
+      stageBible: '设定集',
+      stageAssets: '资产库',
+      stageScript: '分场剧本',
+      stageShots: '分镜段',
+      stageClips: '生成片段',
+      stageFinal: '成片交付',
+      descBrief: '一句话、观众与交付规格。项目级：所有集共用。',
+      descBible: '世界观、风格锚与人物/场景/道具/声音。项目级：所有集共用。',
+      descAssets: '项目级资产库。可上传、生图、TTS、AI 补提示词，也可从其他项目连提示词和附件一起复制。',
+      descScript: '本集分场。一集对应小说的一章；一章可以拆成多个分场。',
+      descShots: '本集分镜段：时长、比例、分辨率、参考提示词（正文）、参考图（≤9 张）、参考音色（≤3 个）。',
+      descClips: '本集真实生成的视频片段；一段视频可覆盖多个段。',
+      descFinal: '本集合成、自检、交付。',
+      briefLogline: '一句话梗概',
+      briefLoglinePh: '谁，在什么处境下，想要什么，被什么挡住，最后付出什么代价。',
+      briefGenre: '类型 / 题材',
+      briefGenrePh: '都市悬疑 · 亲情',
+      briefAudience: '目标观众',
+      briefAudiencePh: '18–35 女性，通勤碎片时间',
+      briefTone: '情绪落点',
+      briefTonePh: '克制、发冷，最后一下心口发热',
+      briefNotes: '创作意图 / 禁区',
+      briefNotesPh: '这部剧必须保住什么、绝不能出现什么。',
+      briefSpec: '交付规格',
+      briefAspect: '画幅',
+      briefTarget: '单集目标时长（秒）',
+      bibleWorld: '世界观与核心设定',
+      bibleWorldPh: '年代、地点、核心规则、主线暗线。写能被镜头看见的部分。',
+      bibleStyle: '风格锚',
+      bibleStylePh: '低饱和冷调，室内单一窗光，皮肤保留颗粒（≤40 字）',
+      bibleStyleHint: '一句话总锚，进所有生成请求的总控；细节写在世界观里。',
+      characters: '角色',
+      scenesList: '场景',
+      props: '道具',
+      voices: '声音',
+      addCharacter: '加角色',
+      addScene: '加场景',
+      addProp: '加道具',
+      addVoice: '加声音',
+      namePh: '名称',
+      descPh: '外观 / 空间 / 材质 / 用途——写成能直接进提示词的样子',
+      voiceDescPh: '音色、年龄感、发声节奏、口音、试听句',
+      emptyCharacters: '还没有角色。至少一个主角，故事才有人替观众疼。',
+      emptyScenes: '还没有场景。先写这部剧真正要拍的几个地方。',
+      emptyProps: '道具可后补；只在它承担剧情作用时建卡。',
+      emptyVoices: '声音卡决定对白的“人味”。至少给主角建一张。',
+      assetKindStoryboard: '分镜',
+      shotsStoryboard: '分镜资产',
+      shotsStoryboardHint: '选已画/已生成的分镜图；视频生成会优先拿它当构图与机位参考。',
+      shotsStoryboardEmpty: '还没有分镜资产。点右侧新建一张，或去资产库添加。',
+      shotsStoryboardNew: '新建分镜资产',
+      shotsStoryboardNewName: '第{n}段 分镜',
+      shotsStoryboardCreated: '已新建分镜资产；去资产库上传或生成画面',
+      shotsBoardPromptFilled: '已把分镜提示词填入视频提示词',
+      shotsBoardPromptKept: '已保留你手写的视频提示词',
+      shotsBoardPromptCleared: '已清空分镜提示词',
+      shotsBoardNoPrompt: '选中的分镜还没有提示词',
+      shotsBoardUsePrompt: '用分镜提示词',
+      genAll: '一键生成全部',
+      genAllN: '一键生成全部（{n}）',
+      genAllRunning: '批量生成中 {done}/{total}',
+      genAllCurrent: '当前：{name}',
+      genAllStop: '停止',
+      genAllDone: '批量完成：成功 {done}，跳过 {skipped}，失败 {failed}',
+      genAllStopped: '已停止：成功 {done}',
+      genAllNoPrompt: '{n} 个资产还没有提示词，先补词再生成',
+      genAllNoWork: '没有需要生成的资产',
+      genAllAllReady: '所有资产都已有素材；需要覆盖请点「全部重生成」',
+      genAllSkipNoPrompt: '缺提示词',
+      genAllSkipNoText: '缺试听文本',
+      genAllSkipHas: '已有素材',
+      genAllKindHint: '只批量生成人物 / 场景 / 道具 / 声音；分镜与其他类型请单张生成',
+      assetRefs: '参考图',
+      assetRefsHint: '生成时作为参考图（最多 4 张），用于保持人物 / 场景 / 道具一致；需要生图接口支持 /images/edits',
+      assetRefsNone: '还没有可用参考图：先给别的资产生成或上传一张图',
+      assetRefsMax: '最多 4 张参考图',
+      assetRefsUpload: '＋ 上传参考图',
+      assetRefsUploaded: '上传图',
+      assetRefsRemove: '移除参考图',
+      settingsSpeed: '语速',
+      regenAll: '全部重生成',
+      regenAllConfirm: '再点一次确认重生成（会覆盖现有素材）',
+
+      hostOldTitle: '宿主仍是旧版本',
+      hostOldBody: 'v0.4 的视频生成、配音与合成需要重启 Harness 才会生效；重启后刷新本页。',
+      hostBoardBody: '分镜资产需要宿主 0.4.1：重启 Harness 后可用。',
+      mediaTitle: '镜头素材（视频与配音）',
+      mediaHint: '逐段生成视频、逐段配音；两样齐了再拼片段或合成成片。',
+      mediaEmpty: '这一集还没有分镜段。先去「分镜段」建段。',
+      mediaGenerate: '生成视频',
+      mediaRegenerate: '重生成',
+      mediaVideoReady: '视频已就绪',
+      mediaVideoFailed: '生成失败',
+      mediaVideoRunning: '生成中',
+      mediaTTS: '配音',
+      videoShort: '视频',
+      audioShort: '配音',
+      yesShort: '有',
+      shotsTimelineStart: '起',
+      shotsTimelineEnd: '止',
+      mediaVoice: '音色',
+      mediaAudioReady: '配音就绪',
+      mediaNoSpeech: '无台词',
+      mediaBatchVideo: '生成全部视频',
+      mediaBatchTTS: '全部配音',
+      mediaAudioSeconds: '配音 {n} 秒',
+      mediaOverAudio: '配音超出镜头',
+      mediaJobProgress: '任务进行中',
+      mediaStale: '任务已中断，可重试',
+      clipsBuildScene: '按场拼接',
+      clipsBuildAll: '全集拼接',
+      clipsBuildHint: '把有视频的段按顺序拼成片段（含对白混音）。',
+      clipsRebuild: '重新合成',
+      clipsRendered: '已合成',
+      clipsNeedVideo: '有段缺视频',
+      finalRender: '合成成片',
+      finalRendering: '正在合成…',
+      finalRenderHint: '按时间轴拼接全部段：对白混音、字幕、响度归一；不加入背景音乐。',
+      finalBurn: '烧录字幕',
+      finalHeight: '输出高度',
+      finalFile: '成片文件',
+      finalSubtitle: '字幕文件',
+      finalDownloadSrt: '下载 SRT',
+      finalNeedVideo: '还有 {n} 段没有视频',
+      finalTimelineTitle: '时间轴',
+      finalTimelineWarn: '{n} 项对账提醒',
+      finalTimelineOk: '时间轴对账通过',
+      settingsVideo: '视频生成',
+      settingsVideoHint: 'MiniMax H3 v2：Base URL 填桥接地址（例如 http://127.0.0.1:8099），模型填 MiniMax-H3，创建走 /v2/video_generation，轮询走 /v2/query/video_generation/{id}，产物从 /v2/files 下载；参考图与参考音色按 content 数组发送，比例按最接近的 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 发送，1080 及以上落 2K。OpenAI 兼容接口：task 走 /videos/generations 轮询，sora 走 /videos + /content；auto 先试 task，接口不支持再试 sora。Base URL 也可以是完整端点（例如 http://127.0.0.1:8189/v1/video/generations），这时直接 POST 它、按 /{id} 轮询，协议选择会被忽略。',
+      settingsProtocol: '协议',
+      settingsProtocolAuto: 'auto（先 task 后 sora）',
+      settingsProtocolTask: 'task',
+      settingsProtocolSora: 'sora',
+      settingsProtocolH3: 'MiniMax H3 v2',
+      settingsModelPh: 'MiniMax-H3 / sora-2',
+      settingsSizePhH3: '2K / 768P / 720x1280，留空按分段分辨率',
+      settingsSizePhVideo: '720x1280 / 留空按画幅',
+      settingsPollSec: '轮询间隔（秒）',
+      settingsTimeoutSec: '超时（秒）',
+      settingsRender: 'ffmpeg 渲染',
+      settingsRenderHint: '本机 ffmpeg 负责片段拼接、对白混音、字幕与响度归一。',
+      settingsFfmpeg: 'ffmpeg 路径',
+      settingsFfprobe: 'ffprobe 路径',
+      settingsHeight: '输出高度',
+      settingsFps: '帧率',
+      settingsLoudness: '响度 LUFS',
+      settingsBurn: '默认烧录字幕',
+      settingsFont: '字幕字体',
+      settingsFontsDir: '字体目录',
+      renderOk: 'ffmpeg / ffprobe 可用',
+      renderMissing: 'ffmpeg 或 ffprobe 不可用：{msg}',
+      jobQueued: '排队中',
+      jobRunning: '处理中',
+      jobDone: '已完成',
+      jobFailed: '失败',
+      shotVoice: '音色',
+      shotVoiceTTS: '后期配音',
+      shotVoiceSelf: '模型自念',
+      shotVoiceTTSHint: '配音用这张卡的音色；只有提示词里写了 <d>…</d>，才会把它当音色参考一起送进视频模型。',
+      shotVoiceSelfHint: '提示词里有 <d>…</d>：这句由视频模型自己念，顺手把这张卡当 <Audio 1> 音色参考；不要再点配音。',
+      shotVoiceNoSample: '暂无试听音频',
+      shotVoiceBoth: '提示词已让模型自己念，又挂了配音：成片会两个人念同一句。',
+      scriptAddScene: '加一场',
+      scriptHeadingPh: '夜 / 内 · 出租屋玄关',
+      scriptBodyPh: '写连续可见的行动与准确归属的声音。不要用事件摘要代替经过。',
+      scriptEstimate: '≈ {s} 秒（按 4 字/秒粗估）',
+      scriptEmpty: '还没有分场。可以从本章原文开始，按空行拆成多场。',
+      scriptScene: '场',
+      scriptHint: '分场只写戏，不写镜号与秒数；镜号留给下一阶段。',
+      chapter: '本章',
+      chapterSource: '小说章节',
+      viewChapter: '查看本章原文',
+      hideChapter: '收起原文',
+      splitScenes: '按空行拆场',
+      splitConfirm: '再点一次：用本章原文重建分场',
+      loadChapter: '载入本章',
+      pickChapter: '选择章节',
+      noChapter: '未关联章节',
+      chapterLoaded: '已载入本章',
+      chapterEmpty: '还没有导入小说',
+      assetsNew: '新建资产卡',
+      assetsSync: '补齐设定集资产卡',
+      assetsImport: '从其他项目导入',
+      assetsFilterAll: '全部',
+      assetsSearch: '搜索名称或提示词…',
+      assetsEmpty: '资产库还是空的。可以新建、上传图片、AI 生成，或从其他项目复制。',
+      assetsOnlyFinal: '资产库里还没有素材卡；分镜段生成的成片在「成片」分组里。',
+      assetsFinalHint: '成片是分镜视频的镜像，不算素材，不计入「全部」',
+      assetsFinalNoNew: '成片由分镜段生成，这里不新建',
+      assetsNeeded: '还缺 {n} 张卡',
+      assetsCovered: '设定集条目都有卡',
+      assetPrompt: '画面提示词',
+      assetPromptVoice: '音色提示词',
+      assetPromptPh: 'Character reference sheet, single subject, neutral expression, plain background…',
+      assetNegative: '负面提示词',
+      assetRef: '绑定设定集条目',
+      assetUnbound: '不绑定（独立资产）',
+      assetStatus: '状态',
+      bindAsset: '绑定资产',
+      unbindAsset: '不绑定',
+      newBoundAsset: '新建并绑定',
+      viewLarge: '放大查看',
+      assetEdit: '编辑',
+      assetEditTitle: '编辑资产 · {name}',
+      assetEditHint: '改完直接关窗口就行，改动会自动保存。',
+      assetCollapse: '收起',
+      aspect: '画幅',
+      aspectHint: '默认跟随立项画幅；生图尺寸按它走',
+      syncAspect: '全部资产画幅跟随项目',
+      openAsset: '打开资产',
+      lightboxClose: '关闭',
+      statusTodo: '待生成',
+      statusDone: '已生成',
+      statusAccepted: '已接受',
+      assetUpload: '上传图片',
+      assetReplace: '替换图片',
+      assetUploadAudio: '上传音频',
+      assetReplaceAudio: '替换音频',
+      assetGenerate: 'AI 生图',
+      assetRegenerate: '重新生成',
+      assetFill: 'AI 补提示词',
+      assetTTS: '生成语音',
+      assetTTSAgain: '重生成语音',
+      assetVoiceNoRefs: '声音卡不需要参考图：音色由「提示词 + 性别 + 试听文本」决定；要参考音色就直接「上传音频」（会在配音时作为音色参考）。',
+      assetVoicePresetHint: '留空 = 用设置里的默认音色。常见预设：alloy / echo / fable / onyx / nova / shimmer（换一个会直接改变声线）。',
+      assetTTSSame: '新音频和上一版逐字节相同：试听文本 / 音色 / 音色提示词都没变，语音后端会命中缓存，不会出第二版。改「音色提示词」、换「音色」，或改「试听文本」再点重生成。',
+      assetStampImage: '🖼 {t}',
+      assetStampAudio: '🎙 {t}',
+      shotTTSSame: '这一段的新配音和上一版逐字节相同：台词与音色没变，语音后端命中缓存。改台词（提示词里的 <d>）或换参考音色再试。',
+      assetVoiceTTSHint: '试听文本是这张卡真正会念出来的句子；提示词只描述音色设计。',
+      assetTTSLabel: '试听文本',
+      assetTTSPh: '妈？',
+      assetVoice: '音色',
+      assetVoicePh: 'alloy / 女声-温柔',
+      assetGender: '性别',
+      assetGenderUnset: '未标注',
+      genderMale: '男',
+      genderFemale: '女',
+      genderNeutral: '中性',
+      assetAudio: '语音附件',
+      assetSource: '来源：{name}',
+      assetKindCharacter: '人物',
+      assetKindScene: '场景',
+      assetKindProp: '道具',
+      assetKindVoice: '声音',
+      assetKindOther: '其他',
+      assetKindVariant: '变体',
+      variantsOpenScene: '角度素材（{n}）',
+      variantsOpenProp: '角度 / 状态（{n}）',
+      variantsOpenCharacter: '表情 / 造型（{n}）',
+      variantsTitleScene: '「{name}」的角度素材',
+      variantsTitleProp: '「{name}」的角度与状态',
+      variantsTitleCharacter: '「{name}」的表情与造型',
+      variantsHintScene: '同一个场景的不同机位：主场景反打、空间俯视、越肩等。每张都是独立的图，不会覆盖主场景图；新建时会把主场景图挂成参考图，写清机位再生成。',
+      variantsHintProp: '同一道具的不同角度与状态：表盖合上 / 打开、盒子满 / 空、正面 / 背面、字口或边角特写…每张都是独立的图，不会覆盖主道具图；新建时会把主道具图挂成参考图，写清视角或状态再生成。',
+      variantsHintCharacter: '同一角色的不同表情、服装与角度：喜怒哀乐、正 / 侧 / 背面、日常服 / 戏服、手部或配饰特写…每张都是独立的图，不会覆盖主角色图；新建时会把主角色图挂成参考图，写清表情 / 造型再生成。',
+      variantsNew: '新建变体卡',
+      variantsEmptyScene: '还没有角度卡。新建一张，写清机位（反打 / 俯视 / 越肩 / 侧后方）再生成；也可以直接上传现成的角度照片。',
+      variantsEmptyProp: '还没有角度 / 状态卡。新建一张，写清视角或状态（合上 / 打开、满 / 空、正面 / 背面、细节特写）再生成；也可以直接上传现成的照片。',
+      variantsEmptyCharacter: '还没有表情 / 造型卡。新建一张，写清表情或造型（微笑 / 落泪 / 侧脸 / 戏服 / 特写）再生成；也可以直接上传现成的照片。',
+      variantsCount: '{n} 张变体卡',
+      variantsDeleteHint: '变体卡只在主卡（场景 / 道具 / 角色）的弹窗里出现，不进资产库主列表；删除主卡会连同它的变体卡一起删。',
+      variantNameScene: '{name} · 角度 {n}',
+      variantNameProp: '{name} · 变体 {n}',
+      variantNameCharacter: '{name} · 变体 {n}',
+      variantAdded: '已新建变体卡：写清视角、状态或表情再生成',
+      variantKindLocked: '变体卡固定为「变体」类型，跟着主卡走',
+      variantOfScene: '属于「{name}」的角度素材；不进资产库主列表，删主场景卡会一起删。',
+      variantOfProp: '属于「{name}」的变体素材（角度 / 状态）；不进资产库主列表，删主道具卡会一起删。',
+      variantOfCharacter: '属于「{name}」的变体素材（表情 / 造型）；不进资产库主列表，删主角色卡会一起删。',
+      deleteWithVariants: '删除（连同 {n} 张变体卡）',
+      hostOldVariants: '宿主仍是旧代码：执行 sv restart dsh-web 重启后再用变体素材',
+      hostVariantTitle: '变体素材需要重启一次宿主',
+      hostVariantBody: '界面已经更新，但宿主进程还在跑旧代码（<0.24）：在终端执行 sv restart dsh-web，重启后刷新本页，场景 / 道具卡的变体按钮才能建卡与保存。',
+      hostOldCharacterVariants: '角色变体需要宿主 0.25：执行 sv restart dsh-web 重启后再建卡',
+      assetUploading: '上传中…',
+      assetGenerating: '生成中…',
+      assetFilling: '识别中…',
+      assetTTSing: '合成中…',
+      assetNoPrompt: '先写提示词或上传图片让模型补',
+      assetAutoFilled: '已按图片识别补全提示词',
+      assetImported: '已连同提示词和附件导入',
+      assetDeleteHint: '删除资产卡会同时删除附件；引用它的分镜会解除引用。',
+      assetPickTitle: '从其他项目导入资产',
+      assetPickHint: '选中的资产会把提示词与附件一对一复制到本项目。',
+      assetPickSource: '来源项目',
+      assetPickEmpty: '这个项目还没有资产。',
+      assetPickImport: '导入本卡',
+      assetPickDone: '已导入',
+      settingsTitle: '接口设置',
+      settingsImage: '生图接口',
+      settingsTTS: '语音接口',
+      settingsVision: '识图 / 提示词补全（兜底）',
+      settingsBaseUrl: 'Base URL',
+      settingsBaseUrlPh: 'https://api.openai.com/v1',
+      settingsApiKey: 'API Key',
+      settingsApiKeySaved: '已保存（留空不修改）',
+      settingsModel: '模型',
+      settingsSize: '尺寸（留空按资产类型）',
+      settingsVoice: '默认音色',
+      settingsFormat: '音频格式',
+      settingsHint: '兼容 OpenAI：生图 /images/generations，语音 /audio/speech，识图 /chat/completions，视频 /videos/generations 或 /videos。Key 只存在宿主机；ffmpeg 负责本机合成。',
+      settingsVisionHint: 'AI 补提示词默认用 DSH 默认模型（默认模型支持图片时会连同资产图一起识别）。这里只配 OpenAI 兼容的兜底识图接口，可留空。',
+      settingsClearKey: '清除已保存的 Key',
+      settingsSaved: '设置已保存',
+      dataRoot: '数据目录',
+      dataRootHint: '项目 JSON、附件与密钥都在这个目录；备份就是拷走它。',
+      novelTitle: '导入小说',
+      novelHint: '按「第N章 / Chapter N」自动分章；默认每章建一集，整章正文放进该集剧本的第一场。',
+      novelFile: '选择 TXT / MD 文件',
+      novelText: '小说全文',
+      novelTextPh: '把整本小说粘贴进来，或选择文件…',
+      novelName: '小说名称',
+      novelCreateEpisodes: '按章节自动建集',
+      novelImport: '导入并分章',
+      novelImported: '已导入 {n} 章，新建 {m} 集',
+      novelNoText: '先粘贴或选择小说文件',
+      h3Mode: '用漫剧老李 H3 生成',
+      h3ModeHint: '导入后调用 DSH 默认模型：先写分场剧本与设定/资产卡，再逐场写 H3 分镜提示词，直接写入本项目。每集 1 次剧本调用 + 每场 1 次分镜调用。',
+      h3Count: '生成前 N 集',
+      h3Run: '导入并生成',
+      h3Started: '已开始生成前 {n} 集，进度见剧本页',
+      h3StartedOne: '已开始生成这一集，进度见剧本页',
+      h3Unavailable: '没有可用的默认模型，或没找到 forest-laoli-h3 技能',
+      h3Retry: '重试检测',
+      h3ImportOk: '小说已导入，但生成没有启动：',
+      h3EpisodeBtn: '漫剧老李生成',
+      h3EpisodeConfirm: '会替换本集分场与分镜，继续？',
+      h3JobRunning: '漫剧老李 · {p}% · {msg}',
+      h3Done: '漫剧老李已生成 {episodes} 集、{shots} 段',
+      manageProjects: '项目',
+      manageEpisodes: '本项目的集',
+      newProject: '新建项目',
+      newProjectPh: '项目名称',
+      newEpisodePh: '集标题（可留空）',
+      exportProject: '导出项目 JSON',
+      importProject: '导入项目 JSON',
+      projectImported: '项目已导入',
+      dataLocal: '数据存在宿主机的项目目录；换设备时整目录拷走即可。',
+      stageOf: '第 {n} 步 / 共 {total} 步',
+      episodeTabsHint: '只显示当前集前后各 2 集（最多 {n} 个）',
+      voice: '声音',
+      off: '未填',
+      chars: '字',
+      emptyTitle: '这一集还是空的',
+      addFirst: '从第一步开始',
+      allStagesDone: '七步已齐',
+      help: '怎么用',
+      helpTitle: '怎么用',
+      helpBody: '项目级：立项、设定集、资产库（所有集共用）。集级：分场剧本、分镜段、成片交付；分镜视频直接在「分镜段」生成（可一键生成全部），生成结果自动进资产库「成片」。资产可以上传让模型识图补提示词，也可以生图、TTS，或从其他项目连提示词带附件复制。小说按章导入后，一集对应一章，一章可拆多场。',
+      shotsAdd: '加一段',
+      shotsCurrent: '第 {n}/{total} 段',
+      shotsEmpty: '还没有分段。每段只填 时长 / 比例 / 分辨率 / 参考提示词 / 参考图 / 参考音色。',
+      shotsHintAdd: '一段 4–10 秒最稳；超过 15 秒要考虑拆段。',
+      shotsNote: '中文一句话（给剧组看）',
+      shotsNotePh: '她蹲下去捡那张字条，指尖先碰到纸的凉。',
+      shotsDialogue: '台词 / 画内文字',
+      shotsDialoguePh: '(S1) says: <d>[Chinese] 原句</d>',
+      shotsSize: '景别',
+      shotsCamera: '运镜',
+      shotsCameraPh: '缓慢下摇 / 手持近景 / 固定',
+      shotsDuration: '时长（秒）',
+      shotsAspect: '比例',
+      shotsAspectFollow: '跟随设定集（{x}）',
+      shotsAspectFollowShort: '跟随 {x}',
+      shotsDurationShort: '时长',
+      shotsAspectHint: '默认跟随立项/设定集画幅，单段可覆盖',
+      shotsResolution: '分辨率',
+      shotsResolutionHint: '短边像素，默认 768',
+      shotsRefPrompt: '参考提示词',
+      shotsRefPromptPh: '写这一段的画面、动作、光线、声音；中文提示词可点「AI 翻译」看英文版。',
+
+      dockList: '分镜列表',
+      batchAll: '一键生成全部',
+      batchAllHint: '按顺序生成所有还没有视频的分镜段：生成好一段自动切到下一段',
+      batchRunning: '生成中…',
+      batchStep: '正在生成第 {i}/{total} 段',
+      batchSummary: '本轮完成 {done} 段，失败 {failed} 段',
+      batchNote: '{done} 成功 · {failed} 失败 · 共 {total} 段',
+      batchCancel: '停止',
+      batchCancelling: '正在停止：当前这段生成完就停',
+      batchDone: '批量生成结束：成功 {done} 段，失败 {failed} 段',
+      batchNothing: '所有分镜段都已有视频；要重做请用每段的「重新生成」',
+      shotStateDone: '已生成',
+      shotStateRunning: '生成中',
+      shotStateFailed: '失败',
+      shotStateTodo: '待生成',
+      shotClearVideo: '清除视频',
+      shotVideoCleared: '已清除该段视频（资产库里的成片卡一并删除）',
+      assetKindFinal: '成片',
+      dockVideoTitle: '视频生成',
+      dockGenerate: '生成视频',
+      dockQueued: '已提交生成，进度会实时刷新',
+      dockNoVideo: '还没有视频',
+      dockVideoReady: '成片预览',
+      dockDownload: '下载',
+
+      shotsTranslate: 'AI 翻译',
+      shotsTranslating: '翻译中…',
+      shotsTranslateTo: '译成',
+      shotsToEnglish: '英文',
+      shotsToChinese: '中文',
+      shotsTranslated: 'AI 译文',
+      shotsTranslateHint: '只显示译文，不会覆盖原文',
+      shotsTranslateStale: '原文已修改，可重新翻译',
+      shotsRefImages: '参考图',
+      shotsRefImagesShort: '图',
+      shotsRefImagesHint: '从资产库选图，最多 9 张；带变体的卡点开可选主体本身或某张变体，选中顺序即 <Picture N>',
+      shotsRefCount: '{n}/{max} 张',
+      shotsRefFull: '参考图最多 9 张',
+      shotsRefNoImage: '缺图',
+      shotsRefImagesEmpty: '资产库里还没有带图的资产，先去资产库生成或上传。',
+      shotsRefVariantPick: '选择参考图：{name}',
+      shotsRefVariantSub: '点选主体本身或其中一张变体；再点已选中的一项可取消',
+      shotsRefVariantMain: '主体本身',
+      shotsRefVariantEmpty: '还没有变体卡',
+      shotsRefVariantEmptyHint: '在「管理变体卡」里新建一张，写清机位 / 状态 / 表情再生成；也可以直接上传现成的图。',
+      shotsRefVariantManage: '管理变体卡',
+      shotsRefVariantDone: '完成',
+      shotsRefVariantOpen: '点开选择主体 / 变体',
+      shotsRefVoice: '参考音色',
+      shotsRefVoiceShort: '音',
+      shotVoiceSelfShort: '自念',
+      shotsRefVoiceHint: '从声音资产选，最多 3 个；提示词里有 <d> 台词时按 <Audio N> 作为声线参考',
+      shotsRefVoiceCount: '{n}/{max} 个',
+      shotsRefVoiceFull: '参考音色最多 3 个',
+      shotsVoiceNoSample: '无试听',
+      shotsVoiceEmpty: '资产库里还没有声音资产，先去资产库做一张声音卡。',
+      shotsPromptEmpty: '提示词未填',
+      shotsRefs: '引用资产',
+      shotsScene: '归场',
+      shotsUnsorted: '未归场',
+      shotsSummaryField: 'summary',
+      shotsSummaryHint: '一段话讲清这一段发生了什么。',
+      shotsRetention: 'retention_analysis',
+      shotsRetentionHint: '观众为什么看下去：必须保住的识别点、可读信息与连续性。',
+      shotsDetail: 'detailed_description',
+      shotsDetailHint: '按真实播放顺序写构图、人物关系、连续动作、持物、反应、机位与声音。',
+      shotsSound: 'overall_soundscape',
+      shotsSoundHint: '环境音与拟音；没有台词的段不写人声。',
+      shotsMusic: 'non_diegetic_music',
+      shotsMusicHint: '本项目一律 N/A（不加 BGM）。',
+      clipsAdd: '加一条片段',
+      clipsEmpty: '还没有真实产物。这里只记录已生成的文件，不记录“计划中”。',
+      clipsTitle: '片段名称',
+      clipsTitlePh: '场1 · 段落 1–2',
+      clipsUrl: '视频 URL / 文件路径',
+      clipsDuration: '时长（秒）',
+      clipsShots: '覆盖段',
+      clipsHint: '状态只写事实：待生成 / 已生成 / 已接受。未看到的片子不标已接受。',
+      finalUrl: '成片 URL / 文件路径',
+      finalNote: '交付说明',
+      finalNotePh: '画幅、时长、字幕、响度、平台版本各一句。',
+      finalDelivered: '已交付',
+      finalChecks: '交付自检',
+      checkSound: '对白与音效清晰，无爆音',
+      checkColor: '跨镜调色一致，没有跳色',
+      checkSubtitle: '字幕在安全区内，不压脸',
+      checkLoudness: '响度达标（约 -14 LUFS）',
+      finalExport: '导出 H3 交付稿',
+      finalCopy: '复制交付稿',
+      finalEmpty: '成片还没登记。至少写下交付说明，别让下一棒靠猜。',
+      guideDesc: '项目级设定与资产 + 每集独立剧本/分镜/片段/成片，支持小说分章、资产复用、生图与 TTS。',
+      toastDeleted: '已删除',
+      projectName: '项目名称',
+      episodeTitle: '集标题',
+      exportEmpty: '当前集没有可导出的内容',
+      notReady: '数据还没加载好',
+      settingsRequired: '先到「接口设置」填好 Base URL 与模型',
+      copiedHint: '交付稿已复制',
+      source: '来源',
+      closeEsc: '关闭',
+      noAssets: '没有资产',
+      projectAssets: '项目资产',
+      currentProject: '当前项目',
+      allProjects: '全部项目',
+      pickOtherProject: '选择另一个项目',
+      importNeedsProject: '先选择来源项目',
+      uploadTooBig: '文件太大（上限 80MB）',
+      uploadKeptPrompt: '保留原提示词，可点「AI 补提示词」重写',
+      uploadFailed: '上传失败',
+      genFailed: '生成失败',
+      fillFailed: '补提示词失败',
+      ttsFailed: '语音生成失败',
+      rpcFailed: '宿主请求失败',
+      offlineHint: '宿主 RPC 不可用：请确认插件已加载且页面已刷新。',
+      select: '选择',
+      apply: '应用',
+      chapterPickHint: '这一集没有关联章节。可以导入小说后在这里选一章。',
+      rebuildScenes: '重建分场',
+      rebuildConfirm: '再点一次：替换当前分场',
+      episodeChapter: '第 {n} 章',
+      unlinked: '未关联',
+      assetsCount: '{n} 张',
+      filter: '筛选',
+      note: '备注',
+      test: '测试',
+    };
+
+    const DICT_EN = {
+      panel: 'Short drama pipeline',
+      tagline: 'Project bible · episode production',
+      project: 'Project',
+      episode: 'Episode',
+      newEpisode: 'New episode',
+      manage: 'Manage',
+      exportTxt: 'Export script',
+      settings: 'API settings',
+      novel: 'Import novel',
+      close: 'Close',
+      cancel: 'Cancel',
+      delete: 'Delete',
+      confirmDelete: 'Click again to delete',
+      add: 'Add',
+      up: 'Up',
+      down: 'Down',
+      copy: 'Copy',
+      copied: 'Copied',
+      switchTo: 'Switch',
+      save: 'Save',
+      saved: 'Saved',
+      saving: 'Saving…',
+      loading: 'Loading…',
+      loadFailed: 'Load failed',
+      retry: 'Retry',
+      emptyPage: 'No projects yet',
+      createFirst: 'New project',
+      sample: 'Load sample',
+      conflictTitle: 'This project changed in the conversation',
+      conflictBody: 'You also have unsaved local edits. Load the cloud version or overwrite it.',
+      loadCloud: 'Load cloud',
+      overwriteCloud: 'Overwrite cloud',
+      synced: 'Synced conversation changes',
+      deleteProject: 'Delete project',
+      deleteEpisode: 'Delete episode',
+      stageRail: 'Production',
+      projectGroup: 'Shared by the project',
+      episodeGroup: 'This episode',
+      progressLabel: 'Progress',
+      scenes: 'scenes',
+      segments: 'segments',
+      seconds: 's',
+      items: 'items',
+      stageBrief: 'Brief',
+      stageBible: 'Bible',
+      stageAssets: 'Assets',
+      stageScript: 'Scene script',
+      stageShots: 'Storyboard segments',
+      stageClips: 'Clips',
+      stageFinal: 'Final cut',
+      descBrief: 'Logline, audience and delivery spec. Project-level: shared by every episode.',
+      descBible: 'World, style anchor, characters, locations, props and voices. Project-level.',
+      descAssets: 'Project-level asset library: upload, generate, TTS, AI prompt fill, or copy a card with its prompt and attachment from another project.',
+      descScript: 'This episode follows one novel chapter; a chapter may split into several scenes.',
+      descShots: 'Episode segments: duration, aspect, resolution, reference prompt, reference images (max 9) and voice references (max 3). ',
+      descClips: 'Real clips for this episode; one clip may cover several segments.',
+      descFinal: 'Conform, self-check and deliver this episode.',
+      briefLogline: 'Logline',
+      briefLoglinePh: 'Who, in what situation, wants what, blocked by what, and what it costs.',
+      briefGenre: 'Genre',
+      briefAudience: 'Audience',
+      briefTone: 'Emotional payoff',
+      briefNotes: 'Intent / red lines',
+      briefSpec: 'Delivery spec',
+      briefAspect: 'Aspect ratio',
+      briefTarget: 'Target episode length (s)',
+      bibleWorld: 'World and premise',
+      bibleStyle: 'Style anchor',
+      bibleStyleHint: 'One sentence used by every generation request; details belong in the world section.',
+      characters: 'Characters',
+      scenesList: 'Locations',
+      props: 'Props',
+      voices: 'Voices',
+      addCharacter: 'Add character',
+      addScene: 'Add location',
+      addProp: 'Add prop',
+      addVoice: 'Add voice',
+      namePh: 'Name',
+      descPh: 'Look / space / material / purpose, ready for a prompt',
+      voiceDescPh: 'Timbre, age, rhythm, accent, audition line',
+      scriptAddScene: 'Add scene',
+      scriptHeadingPh: 'Night / interior · entryway',
+      scriptBodyPh: 'Visible action and correctly attributed sound.',
+      scriptScene: 'Scene',
+      scriptHint: 'Scenes carry drama only; shot numbers come later.',
+      chapter: 'Chapter',
+      chapterSource: 'Novel chapter',
+      viewChapter: 'View chapter text',
+      hideChapter: 'Hide chapter text',
+      splitScenes: 'Split into scenes',
+      loadChapter: 'Load chapter',
+      pickChapter: 'Pick chapter',
+      noChapter: 'No chapter linked',
+      assetsNew: 'New asset',
+      assetsSync: 'Create missing cards',
+      assetsImport: 'Import from project',
+      assetsFilterAll: 'All',
+      assetsSearch: 'Search name or prompt…',
+      assetsEmpty: 'The library is empty. Create, upload, generate, or copy from another project.',
+      assetsOnlyFinal: 'No reference assets yet. Rendered final cuts live under Final.',
+      assetsFinalHint: 'Final cuts mirror storyboard videos, so they are not counted as assets.',
+      assetsFinalNoNew: 'Final cuts come from the storyboard stage; do not create one here.',
+      assetPrompt: 'Visual prompt',
+      assetPromptVoice: 'Voice prompt',
+      assetNegative: 'Negative prompt',
+      assetRef: 'Bind to bible entry',
+      assetUnbound: 'Unbound',
+      assetStatus: 'Status',
+      bindAsset: 'Bind asset',
+      unbindAsset: 'Unbound',
+      newBoundAsset: 'Create and bind',
+      viewLarge: 'View large',
+      assetEdit: 'Edit',
+      assetEditTitle: 'Edit asset · {name}',
+      assetEditHint: 'Close the dialog when you are done — changes are saved automatically.',
+      assetCollapse: 'Collapse',
+      aspect: 'Aspect',
+      aspectHint: 'Follows the project aspect by default; image size uses it',
+      syncAspect: 'Sync all asset aspects',
+      openAsset: 'Open asset',
+      lightboxClose: 'Close',
+      statusTodo: 'To generate',
+      statusDone: 'Generated',
+      statusAccepted: 'Accepted',
+      assetUpload: 'Upload image',
+      assetReplace: 'Replace image',
+      assetUploadAudio: 'Upload audio',
+      assetReplaceAudio: 'Replace audio',
+      assetGenerate: 'Generate image',
+      assetRegenerate: 'Regenerate',
+      assetFill: 'AI fill prompt',
+      assetTTS: 'Generate voice',
+      assetTTSAgain: 'Regenerate voice',
+      assetVoiceNoRefs: 'Voice cards take no reference images: the timbre comes from the prompt, gender and audition line. When you need a reference timbre, upload an audio file (it is sent as the timbre reference when voicing).',
+      assetVoicePresetHint: 'Empty = the default voice from settings. Common presets: alloy / echo / fable / onyx / nova / shimmer (switching one changes the timbre outright).',
+      assetTTSSame: 'The new audio is byte-identical to the previous take: audition text, voice and voice prompt are unchanged, so the TTS backend hits its cache and never returns a second take. Edit the voice prompt, switch the voice, or change the audition text, then regenerate.',
+      assetStampImage: '🖼 {t}',
+      assetStampAudio: '🎙 {t}',
+      shotTTSSame: 'This line re-synthesized byte-identically: the dialogue and voice did not change, so the TTS backend hit its cache. Edit the <d> line or pick another voice, then retry.',
+      assetVoiceTTSHint: 'The audition text is the line this card actually speaks; the prompt only describes the timbre design.',
+      assetTTSLabel: 'Audition text',
+      assetVoice: 'Voice',
+      assetGender: 'Gender',
+      assetGenderUnset: 'Unset',
+      genderMale: 'Male',
+      genderFemale: 'Female',
+      genderNeutral: 'Neutral',
+      assetAudio: 'Audio',
+      assetSource: 'From: {name}',
+      assetKindCharacter: 'Character',
+      assetKindScene: 'Location',
+      assetKindProp: 'Prop',
+      assetKindVoice: 'Voice',
+      assetKindOther: 'Other',
+      assetKindVariant: 'Variant',
+      variantsOpenScene: 'Angle shots ({n})',
+      variantsOpenProp: 'Angles / states ({n})',
+      variantsOpenCharacter: 'Expressions / looks ({n})',
+      variantsTitleScene: 'Angle shots · {name}',
+      variantsTitleProp: 'Angles & states · {name}',
+      variantsTitleCharacter: 'Expressions & looks · {name}',
+      variantsHintScene: 'Different camera angles of the same set: reverse shot, overhead, over-the-shoulder… Each is its own image and never overwrites the main scene card. New cards use the main scene image as a reference image; describe the camera position before generating.',
+      variantsHintProp: 'Different angles and states of the same prop: lid closed / open, full / empty, front / back, close-up details… Each is its own image and never overwrites the main prop card. New cards use the main prop image as a reference image; describe the angle or state before generating.',
+      variantsHintCharacter: 'Different expressions, outfits and angles of the same character: happy / angry / sad, front / side / back, everyday clothes / costume, hand or accessory close-ups… Each is its own image and never overwrites the main character card. New cards use the main character image as a reference image; describe the expression / look before generating.',
+      variantsNew: 'New variant card',
+      variantsEmptyScene: 'No angle cards yet. Add one, describe the camera position (reverse / overhead / over-shoulder / side-rear) and generate — or upload an existing angle photo.',
+      variantsEmptyProp: 'No angle / state cards yet. Add one, describe the angle or state (closed / open, full / empty, front / back, detail close-up) and generate — or upload an existing photo.',
+      variantsEmptyCharacter: 'No expression / look cards yet. Add one, describe the expression or look (smile / tears / profile / costume / close-up) and generate — or upload an existing photo.',
+      variantsCount: '{n} variant cards',
+      variantsDeleteHint: 'Variant cards only live in the main card dialog and stay out of the asset library; deleting the main card deletes its variant cards too.',
+      variantNameScene: '{name} · Angle {n}',
+      variantNameProp: '{name} · Variant {n}',
+      variantNameCharacter: '{name} · Variant {n}',
+      variantAdded: 'Variant card added — describe the angle, state or expression, then generate',
+      variantKindLocked: 'Variant cards are always kind “Variant” and follow their main card',
+      variantOfScene: 'Angle shot of “{name}”; not listed in the asset library, deleted together with the main scene card.',
+      variantOfProp: 'Variant shot of “{name}” (angle / state); not listed in the asset library, deleted together with the main prop card.',
+      variantOfCharacter: 'Variant shot of “{name}” (expression / look); not listed in the asset library, deleted together with the main character card.',
+      deleteWithVariants: 'Delete (with {n} variant cards)',
+      hostOldVariants: 'Host is still on older code: run sv restart dsh-web, then use variant cards',
+      hostVariantTitle: 'Variant cards need one host restart',
+      hostVariantBody: 'The UI is updated but the host process still runs older code (<0.24). Run sv restart dsh-web in a terminal, then reload this page: only then can the scene / prop-card variant button create and save cards.',
+      hostOldCharacterVariants: 'Character variants need host 0.25: run sv restart dsh-web first',
+      assetUploading: 'Uploading…',
+      assetGenerating: 'Generating…',
+      assetFilling: 'Reading…',
+      assetTTSing: 'Synthesizing…',
+      assetNoPrompt: 'Write a prompt or upload an image first',
+      assetAutoFilled: 'Prompt filled from the uploaded image',
+      assetImported: 'Prompt and attachment copied',
+      assetPickTitle: 'Import assets from another project',
+      assetPickHint: 'The selected card is copied with its prompt and attachment, one to one.',
+      assetPickSource: 'Source project',
+      assetPickEmpty: 'This project has no assets.',
+      assetPickImport: 'Import card',
+      settingsTitle: 'API settings',
+      settingsImage: 'Image API',
+      settingsTTS: 'TTS API',
+      settingsVision: 'Vision / prompt fill (fallback)',
+      settingsBaseUrl: 'Base URL',
+      settingsApiKey: 'API key',
+      settingsApiKeySaved: 'Saved (leave blank to keep)',
+      settingsModel: 'Model',
+      settingsSize: 'Size (blank = per kind)',
+      settingsVoice: 'Default voice',
+      settingsFormat: 'Audio format',
+      settingsHint: 'OpenAI-compatible: image /images/generations, TTS /audio/speech, vision /chat/completions, video /videos/generations or /videos. Keys stay on the host; ffmpeg renders locally.',
+      settingsClearKey: 'Clear saved key',
+      settingsSaved: 'Settings saved',
+      dataRoot: 'Data directory',
+      novelTitle: 'Import a novel',
+      novelHint: 'Splits on “第N章 / Chapter N”; each chapter becomes an episode and its full text becomes the first scene.',
+      novelFile: 'Choose TXT / MD file',
+      novelText: 'Novel text',
+      novelTextPh: 'Paste the whole novel or choose a file…',
+      novelName: 'Novel title',
+      novelCreateEpisodes: 'Create episodes per chapter',
+      novelImport: 'Import and split',
+      novelImported: 'Imported {n} chapters, created {m} episodes',
+      novelNoText: 'Paste or choose a novel file first',
+      h3Mode: 'Generate with forest-laoli-h3',
+      h3ModeHint: 'After import, the DSH default model writes the scene script, bible and asset cards, then H3 storyboard prompts for each scene — written straight into this project. One script call per episode plus one storyboard call per scene.',
+      h3Count: 'Generate first N episodes',
+      h3Run: 'Import and generate',
+      h3Started: 'Started generating the first {n} episodes; progress is on the Script stage',
+      h3StartedOne: 'Started generating this episode; progress is on the Script stage',
+      h3Unavailable: 'No usable default model, or the forest-laoli-h3 skill was not found',
+      h3Retry: 'Retry check',
+      h3ImportOk: 'Novel imported, but generation did not start: ',
+      h3EpisodeBtn: 'Generate with H3',
+      h3EpisodeConfirm: 'This replaces the scene script and shots of this episode. Continue?',
+      h3JobRunning: 'forest-laoli-h3 · {p}% · {msg}',
+      h3Done: 'forest-laoli-h3 generated {episodes} episode(s), {shots} shot(s)',
+      manageProjects: 'Projects',
+      manageEpisodes: 'Episodes',
+      newProject: 'New project',
+      newProjectPh: 'Project name',
+      newEpisodePh: 'Episode title (optional)',
+      exportProject: 'Export project JSON',
+      importProject: 'Import project JSON',
+      projectImported: 'Project imported',
+      dataLocal: 'Project JSON, attachments and keys live in the host data directory.',
+      stageOf: 'Step {n} of {total}',
+      episodeTabsHint: 'Only the current episode and two on each side (max {n})',
+      voice: 'Voice',
+      off: 'empty',
+      chars: 'chars',
+      emptyTitle: 'This episode is empty',
+      addFirst: 'Start at step one',
+      allStagesDone: 'All seven steps complete',
+      help: 'How it works',
+      helpTitle: 'How it works',
+      helpBody: 'Project-level: brief, bible, assets. Episode-level: scene script, storyboard segments, final cut. Shot videos are generated right on the storyboard stage (with Generate all); every render also lands in the asset library as a Final asset. Assets can be uploaded and read by a vision model, generated, voiced with TTS, or copied from another project. Import a novel to map one chapter to one episode.',
+      shotsAdd: 'Add segment',
+      shotsCurrent: 'Segment {n}/{total}',
+      shotsEmpty: 'No segments yet. Each segment only needs duration, aspect, resolution, reference prompt, reference images and voice references.',
+      shotsNote: 'One-line note',
+      shotsDialogue: 'Dialogue / on-screen text',
+      shotsSize: 'Shot size',
+      shotsCamera: 'Camera',
+      shotsDuration: 'Duration (s)',
+      shotsAspect: 'Aspect',
+      shotsAspectFollow: 'Follow project ({x})',
+      shotsAspectFollowShort: 'Follow {x}',
+      shotsDurationShort: 'Duration',
+      shotsAspectHint: 'Follows the project aspect by default; override per segment',
+      shotsResolution: 'Resolution',
+      shotsResolutionHint: 'Short side in px; 768 by default',
+      shotsRefPrompt: 'Reference prompt',
+      shotsRefPromptPh: 'Describe the shot, action, light and sound. Use AI translate to preview an English version.',
+
+      dockList: 'Segments',
+      batchAll: 'Generate all',
+      batchAllHint: 'Generate every shot without a video, in order: each finished shot jumps to the next',
+      batchRunning: 'Running…',
+      batchStep: 'Generating {i}/{total}',
+      batchSummary: 'Done {done}, failed {failed}',
+      batchNote: '{done} done · {failed} failed · {total} total',
+      batchCancel: 'Stop',
+      batchCancelling: 'Stopping after the current shot',
+      batchDone: 'Batch finished: {done} done, {failed} failed',
+      batchNothing: 'Every shot already has a video; use Regenerate on a shot to redo it',
+      shotStateDone: 'Done',
+      shotStateRunning: 'Rendering',
+      shotStateFailed: 'Failed',
+      shotStateTodo: 'No video',
+      shotClearVideo: 'Clear video',
+      shotVideoCleared: 'Video cleared (its Final asset was removed too)',
+      assetKindFinal: 'Final',
+      dockVideoTitle: 'Video',
+      dockGenerate: 'Generate video',
+      dockQueued: 'Queued; progress updates live',
+      dockNoVideo: 'No video yet',
+      dockVideoReady: 'Preview',
+      dockDownload: 'Download',
+
+      shotsTranslate: 'AI translate',
+      shotsTranslating: 'Translating…',
+      shotsTranslateTo: 'To',
+      shotsToEnglish: 'English',
+      shotsToChinese: 'Chinese',
+      shotsTranslated: 'AI translation',
+      shotsTranslateHint: 'Preview only; the original prompt is never overwritten',
+      shotsTranslateStale: 'Prompt changed; translate again for a fresh preview',
+      shotsRefImages: 'Reference images',
+      shotsRefImagesShort: 'Img',
+      shotsRefImagesHint: 'Pick from the asset library, up to 9; cards with variants open a list where you pick the subject itself or one variant. The order is <Picture N>',
+      shotsRefCount: '{n}/{max} images',
+      shotsRefFull: 'Up to 9 reference images',
+      shotsRefNoImage: 'no image yet',
+      shotsRefImagesEmpty: 'No image assets yet. Generate or upload one in the asset library first.',
+      shotsRefVariantPick: 'Reference image: {name}',
+      shotsRefVariantSub: 'Pick the subject itself or one of its variants; click the checked row again to clear it',
+      shotsRefVariantMain: 'the subject itself',
+      shotsRefVariantEmpty: 'No variant cards yet',
+      shotsRefVariantEmptyHint: 'Create one under “Manage variant cards”, describe the camera angle / state / expression and generate — or upload an existing image.',
+      shotsRefVariantManage: 'Manage variant cards',
+      shotsRefVariantDone: 'Done',
+      shotsRefVariantOpen: 'Open to pick the subject or a variant',
+      shotsRefVoice: 'Voice references',
+      shotsRefVoiceShort: 'Aud',
+      shotVoiceSelfShort: 'Self',
+      shotsRefVoiceHint: 'Pick voice assets, up to 3; when the prompt has a <d> line they are sent as <Audio N> timbre references',
+      shotsRefVoiceCount: '{n}/{max} voices',
+      shotsRefVoiceFull: 'Up to 3 voice references',
+      shotsVoiceNoSample: 'no sample',
+      shotsVoiceEmpty: 'No voice assets yet. Create one in the asset library first.',
+      shotsPromptEmpty: 'prompt empty',
+      shotsRefs: 'Referenced assets',
+      shotsScene: 'Scene',
+      shotsUnsorted: 'Unassigned',
+      clipsAdd: 'Add clip',
+      clipsEmpty: 'No real outputs yet.',
+      clipsTitle: 'Clip name',
+      clipsUrl: 'Video URL / file path',
+      clipsDuration: 'Duration (s)',
+      clipsShots: 'Covers segments',
+      clipsHint: 'Record facts only.',
+      finalUrl: 'Final cut URL / file path',
+      finalNote: 'Delivery note',
+      finalDelivered: 'Delivered',
+      finalChecks: 'Delivery self-check',
+      checkSound: 'Dialogue and effects clean',
+      checkColor: 'Consistent grade',
+      checkSubtitle: 'Subtitles inside safe area',
+      checkLoudness: 'Loudness on target',
+      finalExport: 'Export H3 script',
+      finalCopy: 'Copy script',
+      guideDesc: 'Project bible and assets plus per-episode script, board, clips and final cut; novel chapters, reusable assets, image generation and TTS.',
+      toastDeleted: 'Deleted',
+      settingsRequired: 'Fill Base URL and model in API settings first',
+      source: 'Source',
+      select: 'Select',
+      apply: 'Apply',
+      assetsCount: '{n} assets',
+      checkSceneBody: 'Every scene has a body',
+      checkPrompt: 'Every reference card has a prompt (storyboard may be blank)',
+      checkShotLength: 'Every segment is 15s or shorter',
+      assetKind: 'Asset kind',
+      unsaved: 'Unsaved',
+      assetPromptPh: 'Character reference sheet, single subject, neutral expression, plain background…',
+      assetTTSPh: 'Mother?',
+      assetVoicePh: 'alloy / warm female',
+      assetsCovered: 'All bible entries have cards',
+      assetsNeeded: '{n} cards missing',
+      bibleStylePh: 'Low-saturation cool grade, single window light, visible skin grain (≤40 chars)',
+      bibleWorldPh: 'Era, place, rules, main and hidden lines. Only what the camera can see.',
+      briefAudiencePh: 'Women 18–35, commuting fragments',
+      briefGenrePh: 'Urban mystery · family',
+      briefNotesPh: 'What this drama must protect, and what must never appear.',
+      briefTonePh: 'Restrained and cold, then one warm ache',
+      chapterLoaded: 'Chapter loaded',
+      chapterPickHint: 'This episode has no chapter. Import a novel, then pick one here.',
+      clipsTitlePh: 'Scene 1 · segments 1–2',
+      dataRootHint: 'Project JSON, attachments and keys live here; copy the directory to back up.',
+      episodeChapter: 'Chapter {n}',
+      finalEmpty: 'No final cut logged yet. At least write the delivery note.',
+      finalNotePh: 'Aspect, duration, subtitles, loudness and platform versions, one line each.',
+      offlineHint: 'Host RPC unavailable: check that the plugin is loaded and refresh the page.',
+      projectName: 'Project name',
+      rpcFailed: 'Host request failed',
+      scriptEmpty: 'No scenes yet. Start from the chapter text and split it by blank lines.',
+      scriptEstimate: '≈ {s}s (rough, 4 chars/sec)',
+      settingsBaseUrlPh: 'https://api.openai.com/v1',
+      settingsVisionHint: 'Prompt fill uses the DSH default model by default (with the asset image when that model accepts image input). Configure an OpenAI-compatible vision endpoint here only as a fallback; it may stay empty.',
+      shotsCameraPh: 'Slow tilt down / handheld close / locked off',
+      shotsDetail: 'detailed_description',
+      shotsDetailHint: 'Composition, spatial relations, continuous action, handling, reactions, camera and sound in playback order.',
+      shotsDialoguePh: '(S1) says: <d>[Chinese] line</d>',
+      shotsHintAdd: '4–10 seconds is safest; consider splitting beyond 15.',
+      shotsMusic: 'non_diegetic_music',
+      shotsMusicHint: 'Always N/A in this project (no BGM).',
+      shotsNotePh: 'She crouches for the note; her fingertip meets the cold paper first.',
+      shotsRetention: 'retention_analysis',
+      shotsRetentionHint: 'Why keep watching: anchors to preserve, readable information, continuity.',
+      shotsSound: 'overall_soundscape',
+      shotsSoundHint: 'Ambience and foley; no human voice in a segment without dialogue.',
+      shotsSummaryField: 'summary',
+      shotsSummaryHint: 'One paragraph on what happens in this segment.',
+      splitConfirm: 'Click again to rebuild scenes from this chapter',
+      uploadFailed: 'Upload failed',
+      uploadTooBig: 'File too large (80MB limit)',
+      uploadKeptPrompt: 'kept the existing prompt; use AI fill to rewrite it',
+      emptyCharacters: 'No characters yet. At least one lead gives the audience someone to ache for.',
+      emptyScenes: 'No locations yet. List the few places this drama actually shoots in.',
+      emptyProps: 'Props can come later; make a card only when one carries plot.',
+      emptyVoices: 'Voice cards decide how dialogue feels human.',
+      assetKindStoryboard: 'Storyboard',
+      shotsStoryboard: 'Storyboard assets',
+      shotsStoryboardHint: 'Pick a drawn or generated board; video generation uses it first for framing and camera.',
+      shotsStoryboardEmpty: 'No storyboard assets yet. Create one on the right, or add it in Assets.',
+      shotsStoryboardNew: 'New storyboard asset',
+      shotsStoryboardNewName: 'Shot {n} board',
+      shotsStoryboardCreated: 'Storyboard asset created; upload or generate its frame in Assets',
+      shotsBoardPromptFilled: 'Storyboard prompt copied into the video prompt',
+      shotsBoardPromptKept: 'Kept your edited video prompt',
+      shotsBoardPromptCleared: 'Cleared the storyboard prompt',
+      shotsBoardNoPrompt: 'The selected storyboard has no prompt yet',
+      shotsBoardUsePrompt: 'Use board prompt',
+      genAll: 'Generate all',
+      genAllN: 'Generate all ({n})',
+      genAllRunning: 'Generating {done}/{total}',
+      genAllCurrent: 'Current: {name}',
+      genAllStop: 'Stop',
+      genAllDone: 'Batch done: {done} ok, {skipped} skipped, {failed} failed',
+      genAllStopped: 'Stopped: {done} ok',
+      genAllNoPrompt: '{n} assets still need a prompt before they can be generated',
+      genAllNoWork: 'Nothing to generate',
+      genAllAllReady: 'Every asset already has media; use Regenerate all to overwrite',
+      genAllSkipNoPrompt: 'no prompt',
+      genAllSkipNoText: 'no voice text',
+      genAllSkipHas: 'already has media',
+      genAllKindHint: 'Batch covers characters / scenes / props / voices only; generate storyboards and other kinds one by one',
+      assetRefs: 'Reference images',
+      assetRefsHint: 'Sent as reference images (max 4) to keep character / scene / prop consistency; the image API must support /images/edits',
+      assetRefsNone: 'No reference image yet: generate or upload one on another asset first',
+      assetRefsMax: 'Up to 4 reference images',
+      assetRefsUpload: '+ Upload reference',
+      assetRefsUploaded: 'upload',
+      assetRefsRemove: 'Remove reference',
+      settingsSpeed: 'Speed',
+      regenAll: 'Regenerate all',
+      regenAllConfirm: 'Click again to regenerate everything (overwrites current media)',
+
+      hostOldTitle: 'Host is still on the old version',
+      hostOldBody: 'Video generation, voice and rendering from v0.4 need a Harness restart; restart it, then reload this page.',
+      hostBoardBody: 'Storyboard assets need host 0.4.1: restart Harness first.',
+      mediaTitle: 'Shot media (video and voice)',
+      mediaHint: 'Generate a video per segment and a TTS line per segment; build clips or the final cut once both exist.',
+      mediaEmpty: 'No storyboard segments yet. Add them in the storyboard tab first.',
+      mediaGenerate: 'Generate video',
+      mediaRegenerate: 'Regenerate',
+      mediaVideoReady: 'Video ready',
+      mediaVideoFailed: 'Generation failed',
+      mediaVideoRunning: 'Generating',
+      mediaTTS: 'Voice',
+      videoShort: 'Video',
+      audioShort: 'Voice',
+      yesShort: 'Yes',
+      shotsTimelineStart: 'Start',
+      shotsTimelineEnd: 'End',
+      mediaVoice: 'Voice',
+      mediaAudioReady: 'Voice ready',
+      mediaNoSpeech: 'No line',
+      mediaBatchVideo: 'Generate all videos',
+      mediaBatchTTS: 'Voice all lines',
+      mediaAudioSeconds: 'Voice {n}s',
+      mediaOverAudio: 'Voice longer than shot',
+      mediaJobProgress: 'Job running',
+      mediaStale: 'Job was interrupted; retry',
+      clipsBuildScene: 'Build per scene',
+      clipsBuildAll: 'Build whole episode',
+      clipsBuildHint: 'Concatenate segments with video in order, with dialogue mixed in.',
+      clipsRebuild: 'Re-render',
+      clipsRendered: 'Rendered',
+      clipsNeedVideo: 'Some segments have no video',
+      finalRender: 'Render final cut',
+      finalRendering: 'Rendering…',
+      finalRenderHint: 'Assemble every segment on the timeline: dialogue mix, subtitles, loudness normalisation. No background music.',
+      finalBurn: 'Burn subtitles',
+      finalHeight: 'Output height',
+      finalFile: 'Final file',
+      finalSubtitle: 'Subtitle file',
+      finalDownloadSrt: 'Download SRT',
+      finalNeedVideo: '{n} segments still have no video',
+      finalTimelineTitle: 'Timeline',
+      finalTimelineWarn: '{n} timeline checks',
+      finalTimelineOk: 'Timeline checks pass',
+      settingsVideo: 'Video generation',
+      settingsVideoHint: 'MiniMax H3 v2: point the Base URL at the bridge (e.g. http://127.0.0.1:8099) and set the model to MiniMax-H3; create posts /v2/video_generation, polling hits /v2/query/video_generation/{id}, and the file is downloaded from /v2/files. Reference images and voice samples travel in the H3 content array, the shot ratio is mapped to the nearest 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9, and 1080+ becomes 2K. OpenAI-compatible: task polls /videos/generations, sora uses /videos + /content; auto tries task first. The Base URL may also be a full endpoint (e.g. http://127.0.0.1:8189/v1/video/generations); then it is POSTed as-is and polled at /{id}, and the protocol choice is ignored.',
+      settingsProtocol: 'Protocol',
+      settingsProtocolAuto: 'auto (task, then sora)',
+      settingsProtocolTask: 'task',
+      settingsProtocolSora: 'sora',
+      settingsProtocolH3: 'MiniMax H3 v2',
+      settingsModelPh: 'MiniMax-H3 / sora-2',
+      settingsSizePhH3: '2K / 768P / 720x1280 — empty follows the shot resolution',
+      settingsSizePhVideo: '720x1280 / empty follows the aspect',
+      settingsPollSec: 'Poll interval (s)',
+      settingsTimeoutSec: 'Timeout (s)',
+      settingsRender: 'ffmpeg render',
+      settingsRenderHint: 'Local ffmpeg concatenates clips, mixes dialogue, burns subtitles and normalises loudness.',
+      settingsFfmpeg: 'ffmpeg path',
+      settingsFfprobe: 'ffprobe path',
+      settingsHeight: 'Output height',
+      settingsFps: 'Frame rate',
+      settingsLoudness: 'Loudness LUFS',
+      settingsBurn: 'Burn subtitles by default',
+      settingsFont: 'Subtitle font',
+      settingsFontsDir: 'Fonts directory',
+      renderOk: 'ffmpeg and ffprobe available',
+      renderMissing: 'ffmpeg or ffprobe unavailable: {msg}',
+      jobQueued: 'Queued',
+      jobRunning: 'Running',
+      jobDone: 'Done',
+      jobFailed: 'Failed',
+      shotVoice: 'Voice',
+      shotVoiceTTS: 'post-dubbed',
+      shotVoiceSelf: 'spoken by model',
+      shotVoiceTTSHint: 'This card voices the TTS line; it is only sent to the video model as a timbre reference when the prompt contains <d>…</d>.',
+      shotVoiceSelfHint: 'The prompt contains <d>…</d>: the video model speaks this line and uses this card as the <Audio 1> timbre reference. Do not dub it again.',
+      shotVoiceNoSample: 'no sample yet',
+      shotVoiceBoth: 'The model already speaks this line and a dub is attached: the final cut would say it twice.',
+    };
+
+    function hostLang() {
+      try {
+        const fn = CTX && CTX.locale && (CTX.locale.getLocale || CTX.locale.getSnapshot);
+        const snap = typeof fn === 'function' ? fn.call(CTX.locale) : null;
+        const id = snap && (snap.locale || snap.id || snap.lang);
+        if (id) return String(id).toLowerCase().startsWith('en') ? 'en' : 'zh';
+      } catch { /* ignore */ }
+      return 'zh';
+    }
+    function T(key) {
+      const d = hostLang() === 'en' ? DICT_EN : DICT_ZH;
+      const v = d && d[key] != null ? d[key] : DICT_ZH[key];
+      return v == null ? key : v;
+    }
+    function TF(key, vars) {
+      return String(T(key)).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? String(vars[k]) : m));
+    }
+    const CSS = `
+.sdp-page{
+  /* 皮肤跟随 DSH：颜色一律取自 DSH 主题变量（DSH 白 → 插件白，DSH 深 → 插件深）。
+     变量缺失时（非 DSH 宿主）回落到中性白/黑，不再用暖纸色。 */
+  --sdp-bg: var(--dsw-alias-bg-base, #fff);
+  --sdp-surface: var(--dsw-alias-bg-layer-1, #fff);
+  --sdp-surface-2: var(--dsw-alias-bg-module-platform, #f5f6f7);
+  --sdp-ink: var(--dsw-alias-label-primary, #0f1115);
+  --sdp-ink2: var(--dsw-alias-label-secondary, #43454a);
+  --sdp-ink3: var(--dsw-alias-label-tertiary, #8b909a);
+  --sdp-line: var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+  --sdp-line2: var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  --sdp-accent: var(--dsw-alias-brand-primary, #0f1115);
+  --sdp-accent-ink: var(--dsw-alias-brand-text, #0f1115);
+  --sdp-accent-hover: var(--dsw-alias-button-primary-hover, #43454a);
+  --sdp-accent-fg: var(--dsw-alias-label-primary-foreground, #fff);
+  --sdp-accent-soft: color-mix(in srgb, var(--sdp-accent) 9%, transparent);
+  --sdp-hover: var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));
+  --sdp-focus: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #4176e6));
+  --sdp-ok: var(--dsw-alias-state-success-primary, #22c55e);
+  --sdp-ok-soft: color-mix(in srgb, var(--sdp-ok) 14%, transparent);
+  --sdp-warn: var(--dsw-alias-state-warn-primary, #f59e0b);
+  --sdp-warn-label: var(--dsw-alias-state-warn-label, #d97706);
+  --sdp-warn-soft: color-mix(in srgb, var(--sdp-warn) 16%, transparent);
+  --sdp-danger: var(--dsw-alias-state-error-primary, #ec1313);
+  --sdp-danger-soft: color-mix(in srgb, var(--sdp-danger) 12%, transparent);
+  --sdp-shadow: var(--dsw-elevation-soft, 0 0 0 .5px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.04));
+  --sdp-shadow-sm: 0 0 0 .5px rgba(0,0,0,.05), 0 1px 2px rgba(0,0,0,.04);
+  --sdp-serif: var(--dsw-font-family-brand, -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif);
+  --sdp-sans: var(--dsw-font-family, -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif);
+  --sdp-radius: var(--dsw-radius-lg, 16px);
+  container-type: inline-size; container-name: sdp;
+  position: relative; height: 100%; display: flex; flex-direction: column;
+  background: var(--sdp-bg); color: var(--sdp-ink);
+  font-family: var(--sdp-sans); font-size: 14px; line-height: 1.55;
+  overflow: hidden;
+}
+.sdp-page *{box-sizing:border-box;}
+.sdp-page ::selection{background:var(--sdp-accent-soft);color:var(--sdp-ink);}
+.sdp-top{
+  flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  padding:9px 16px; border-bottom:1px solid var(--sdp-line);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--sdp-surface) 92%, transparent), var(--sdp-bg));
+  position:relative; z-index:30;
+}
+.sdp-brand{display:flex; align-items:center; gap:9px; flex:none; min-width:0;}
+.sdp-mark{
+  width:30px; height:30px; border-radius:9px; flex:none; overflow:hidden;
+  background:var(--sdp-accent); color:var(--sdp-accent-fg); display:grid; place-items:center;
+  box-shadow:0 4px 12px color-mix(in srgb, var(--sdp-accent) 22%, transparent);
+}
+.sdp-mark svg{width:24px;height:24px;display:block;}
+.sdp-brandtext{display:flex; flex-direction:column; min-width:0;}
+.sdp-brandname{font-family:var(--sdp-serif); font-size:16px; font-weight:700; letter-spacing:.02em; line-height:1.15;}
+.sdp-tagline{font-size:10.5px; color:var(--sdp-ink3); letter-spacing:.06em; white-space:nowrap;}
+.sdp-sep{width:1px; height:22px; background:var(--sdp-line); flex:none;}
+.sdp-projectbtn{
+  display:inline-flex; align-items:center; gap:8px; height:32px; max-width:260px;
+  padding:0 10px; border:1px solid var(--sdp-line2); border-radius:9px;
+  background:var(--sdp-surface); color:var(--sdp-ink); font:inherit; font-size:12.5px;
+  cursor:pointer; flex:none;
+}
+.sdp-projectbtn:hover{border-color:var(--sdp-accent);}
+.sdp-projectbtn .sdp-pname{font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-caret{color:var(--sdp-ink3); font-size:10px;}
+.sdp-tabs{display:flex; align-items:center; gap:4px; min-width:0; overflow-x:auto; scrollbar-width:none; flex:1 1 200px;}
+.sdp-tabs::-webkit-scrollbar{display:none;}
+.sdp-tab{
+  height:30px; padding:0 11px; border-radius:8px; border:1px solid transparent;
+  background:transparent; color:var(--sdp-ink2); font:inherit; font-size:12.5px;
+  cursor:pointer; white-space:nowrap; flex:none; max-width:180px; overflow:hidden; text-overflow:ellipsis;
+}
+.sdp-tab:hover{background:var(--sdp-hover); color:var(--sdp-ink);}
+.sdp-tab.is-active{background:var(--sdp-surface); border-color:var(--sdp-line2); color:var(--sdp-ink); font-weight:600; box-shadow:var(--sdp-shadow);}
+.sdp-tab.is-add{color:var(--sdp-ink3);}
+.sdp-actions{display:flex; align-items:center; gap:6px; margin-left:auto; flex:none;}
+.sdp-btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  height:30px; padding:0 11px; border-radius:8px; border:1px solid var(--sdp-line2);
+  background:var(--sdp-surface); color:var(--sdp-ink); font:inherit; font-size:12.5px;
+  cursor:pointer; white-space:nowrap; flex:none; transition:background .15s,border-color .15s,color .15s;
+}
+.sdp-btn:hover{background:var(--sdp-hover); border-color:var(--sdp-line2);}
+.sdp-btn:disabled{opacity:.45; cursor:default; background:var(--sdp-surface); border-color:var(--sdp-line);}
+.sdp-btn.is-primary{background:var(--sdp-accent); border-color:var(--sdp-accent); color:var(--sdp-accent-fg); font-weight:600;}
+.sdp-btn.is-primary:hover{background:var(--sdp-accent-hover); border-color:var(--sdp-accent-hover);}
+.sdp-btn.is-primary:disabled{background:var(--sdp-accent); border-color:var(--sdp-accent); color:var(--sdp-accent-fg);}
+.sdp-btn.is-ghost{background:transparent; border-color:transparent; color:var(--sdp-ink2);}
+.sdp-btn.is-ghost:hover{background:var(--sdp-hover); color:var(--sdp-ink);}
+.sdp-btn.is-tiny{height:24px; padding:0 7px; font-size:11.5px; border-radius:7px;}
+.sdp-btn.is-danger{color:var(--sdp-danger); border-color:color-mix(in srgb, var(--sdp-danger) 35%, var(--sdp-line2));}
+.sdp-btn.is-danger:hover{background:var(--sdp-danger-soft); border-color:color-mix(in srgb, var(--sdp-danger) 55%, var(--sdp-line2));}
+.sdp-iconbtn{
+  width:26px; height:26px; padding:0; border-radius:7px; border:1px solid transparent;
+  background:transparent; color:var(--sdp-ink3); font:inherit; font-size:14px; line-height:1;
+  cursor:pointer; flex:none; display:inline-flex; align-items:center; justify-content:center;
+}
+.sdp-iconbtn:hover{background:var(--sdp-hover); color:var(--sdp-ink);}
+.sdp-iconbtn.is-danger:hover{background:var(--sdp-danger-soft); color:var(--sdp-danger);}
+
+.sdp-body{flex:1; display:flex; min-height:0;}
+.sdp-rail{
+  flex:none; width:238px; overflow:auto; padding:14px 10px 24px;
+  border-right:1px solid var(--sdp-line);
+  background:color-mix(in srgb, var(--sdp-surface-2) 45%, var(--sdp-bg));
+}
+.sdp-rail-head{display:flex; align-items:baseline; justify-content:space-between; padding:2px 8px 10px;}
+.sdp-rail-title{font-size:11px; font-weight:700; letter-spacing:.14em; color:var(--sdp-ink3); text-transform:uppercase;}
+.sdp-rail-progress{font-size:11px; color:var(--sdp-ink2); font-variant-numeric:tabular-nums;}
+.sdp-bar{height:3px; border-radius:2px; background:var(--sdp-line); overflow:hidden; margin:0 8px 12px;}
+.sdp-bar > i{display:block; height:100%; background:var(--sdp-accent); border-radius:2px; transition:width .25s;}
+.sdp-stageitem{
+  display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:8px;
+  width:100%; padding:9px 8px; margin-bottom:2px; border-radius:10px;
+  border:1px solid transparent; background:transparent; color:var(--sdp-ink); font:inherit;
+  cursor:pointer; text-align:left; position:relative;
+}
+.sdp-stageitem:hover{background:var(--sdp-surface);}
+.sdp-stageitem.is-active{background:var(--sdp-surface); border-color:var(--sdp-line2); box-shadow:var(--sdp-shadow);}
+.sdp-stageitem.is-active::before{content:""; position:absolute; left:-1px; top:9px; bottom:9px; width:3px; border-radius:3px; background:var(--sdp-accent);}
+.sdp-stageitem .sdp-num{
+  width:26px; height:26px; border-radius:8px; display:grid; place-items:center;
+  font-size:10.5px; font-weight:700; color:var(--sdp-ink3); background:var(--sdp-surface-2);
+  border:1px solid transparent; font-variant-numeric:tabular-nums;
+}
+.sdp-stageitem.is-done .sdp-num{background:var(--sdp-ok-soft); color:var(--sdp-ok); border-color:color-mix(in srgb, var(--sdp-ok) 32%, transparent);}
+.sdp-stageitem.is-active .sdp-num{color:var(--sdp-accent); background:var(--sdp-accent-soft);}
+.sdp-stagename{font-size:13px; font-weight:600; line-height:1.25; display:flex; align-items:center; gap:5px;}
+.sdp-stagesub{font-size:10.5px; color:var(--sdp-ink3); line-height:1.3; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-stagebadge{
+  font-size:10px; color:var(--sdp-ink3); background:var(--sdp-surface-2);
+  border-radius:20px; padding:1px 7px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.sdp-stageitem.is-done .sdp-stagebadge{color:var(--sdp-ok); background:var(--sdp-ok-soft);}
+.sdp-rail-stat{margin:14px 8px 0; padding-top:12px; border-top:1px dashed var(--sdp-line2);}
+.sdp-rail-statrow{display:flex; justify-content:space-between; font-size:11.5px; color:var(--sdp-ink3); padding:2px 0;}
+.sdp-rail-statrow b{color:var(--sdp-ink2); font-weight:600; font-variant-numeric:tabular-nums;}
+.sdp-rail-note{font-size:10.5px; color:var(--sdp-ink3); line-height:1.5; margin:12px 8px 0;}
+
+.sdp-main{flex:1; min-width:0; overflow:auto; padding:24px clamp(16px,3vw,40px) 72px;}
+.sdp-inner{max-width:1000px; margin:0 auto;}
+.sdp-stage-head{margin-bottom:20px;}
+.sdp-eyebrow{font-size:10.5px; letter-spacing:.2em; color:var(--sdp-accent); font-weight:700; text-transform:uppercase; display:flex; align-items:center; gap:8px;}
+.sdp-eyebrow::after{content:""; flex:1; height:1px; background:linear-gradient(90deg, var(--sdp-line2), transparent);}
+
+.sdp-card{
+  border:1px solid var(--sdp-line); border-radius:var(--sdp-radius);
+  background:var(--sdp-surface); box-shadow:var(--sdp-shadow);
+  margin-bottom:16px; overflow:hidden;
+}
+.sdp-card-head{
+  display:flex; align-items:flex-start; gap:10px; flex-wrap:wrap;
+  padding:13px 16px 11px; border-bottom:1px solid var(--sdp-line);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--sdp-surface-2) 35%, transparent), transparent);
+}
+.sdp-card-title{font-family:var(--sdp-serif); font-size:15px; font-weight:700; line-height:1.3;}
+.sdp-card-sub{font-size:11.5px; color:var(--sdp-ink3); margin-top:2px; line-height:1.45;}
+.sdp-card-actions{margin-left:auto; display:flex; align-items:center; gap:5px; flex-wrap:wrap;}
+.sdp-card-body{padding:14px 16px 16px;}
+.sdp-card-body.is-flush{padding:0;}
+
+.sdp-field{margin-bottom:13px;}
+.sdp-field:last-child{margin-bottom:0;}
+.sdp-label{display:flex; align-items:baseline; gap:7px; font-size:11.5px; font-weight:600; color:var(--sdp-ink2); margin-bottom:5px; letter-spacing:.02em;}
+.sdp-label .sdp-opt{font-weight:400; color:var(--sdp-ink3); font-size:10.5px;}
+.sdp-hint{font-size:10.5px; color:var(--sdp-ink3); margin-top:4px; line-height:1.5;}
+.sdp-input,.sdp-textarea,.sdp-select{
+  width:100%; border:1px solid var(--sdp-line2); border-radius:9px;
+  background:color-mix(in srgb, var(--sdp-surface) 85%, var(--sdp-bg));
+  color:var(--sdp-ink); font:inherit; font-size:13px; padding:7px 10px;
+  outline:none; transition:border-color .15s, box-shadow .15s;
+}
+.sdp-input{height:34px;}
+.sdp-textarea{min-height:64px; resize:vertical; line-height:1.6;}
+.sdp-select{height:34px; padding-right:6px; cursor:pointer;}
+.sdp-input:focus,.sdp-textarea:focus,.sdp-select:focus{border-color:var(--sdp-focus); box-shadow:0 0 0 3px color-mix(in srgb, var(--sdp-focus) 18%, transparent);}
+.sdp-input::placeholder,.sdp-textarea::placeholder{color:color-mix(in srgb, var(--sdp-ink3) 72%, transparent);}
+.sdp-input.is-serif{font-family:var(--sdp-serif); font-size:14px; font-weight:600;}
+.sdp-grid2{display:grid; grid-template-columns:1fr 1fr; gap:0 16px;}
+.sdp-grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:0 14px;}
+.sdp-inline{display:flex; align-items:center; gap:8px;}
+.sdp-inline > .sdp-input{flex:1;}
+.sdp-count{font-size:10.5px; color:var(--sdp-ink3); font-variant-numeric:tabular-nums; white-space:nowrap;}
+
+.sdp-empty{
+  border:1px dashed var(--sdp-line2); border-radius:12px; padding:26px 18px;
+  text-align:center; color:var(--sdp-ink3); background:color-mix(in srgb, var(--sdp-surface) 50%, transparent);
+}
+.sdp-empty-title{font-family:var(--sdp-serif); font-size:15px; color:var(--sdp-ink2); font-weight:700; margin-bottom:4px;}
+.sdp-empty-hint{font-size:12px; line-height:1.6; max-width:520px; margin:0 auto;}
+
+.sdp-rows{display:flex; flex-direction:column; gap:8px;}
+.sdp-row{
+  display:flex; flex-direction:column; gap:0; align-items:stretch;
+  padding:8px; border:1px solid var(--sdp-line); border-radius:10px;
+  background:color-mix(in srgb, var(--sdp-surface-2) 22%, transparent);
+}
+.sdp-row .sdp-input{height:32px;}
+.sdp-row .sdp-textarea{min-height:58px;}
+.sdp-row-actions{display:flex; align-items:center; gap:2px; padding-top:2px; justify-content:flex-end;}
+.sdp-order{display:flex; flex-direction:column; gap:1px;}
+
+.sdp-scenes{display:flex; flex-direction:column; gap:12px;}
+.sdp-scene{border:1px solid var(--sdp-line); border-radius:12px; background:color-mix(in srgb, var(--sdp-surface-2) 16%, var(--sdp-surface)); overflow:hidden;}
+.sdp-scene-head{display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--sdp-line);}
+.sdp-scene-no{font-family:var(--sdp-serif); font-size:12px; font-weight:700; color:var(--sdp-accent); letter-spacing:.04em; white-space:nowrap;}
+.sdp-scene .sdp-textarea{border:none; border-radius:0; background:transparent; padding:10px 12px; min-height:88px;}
+.sdp-scene .sdp-textarea:focus{box-shadow:inset 0 0 0 2px var(--sdp-accent-soft);}
+.sdp-scene-foot{display:flex; justify-content:space-between; gap:8px; padding:5px 12px 8px; font-size:10.5px; color:var(--sdp-ink3); border-top:1px dashed var(--sdp-line);}
+
+.sdp-inner.is-wide{max-width:none;}
+.sdp-shotsw{
+  display:grid; grid-template-columns:240px minmax(0,860px) 300px;
+  gap:20px; align-items:start; justify-content:center;
+  margin:0 auto;
+}
+.sdp-shotsw-main{min-width:0; width:100%;}
+.sdp-shotrail{
+  position:sticky; top:0; align-self:start; max-height:calc(100vh - 96px); overflow:auto;
+  background:color-mix(in srgb, var(--sdp-surface) 94%, transparent);
+  border:1px solid var(--sdp-line); box-shadow:var(--sdp-shadow-sm);
+  display:flex; flex-direction:column; min-height:0;
+}
+.sdp-shotrail.is-left{border-radius:12px;}
+.sdp-shotrail.is-right{border-radius:12px;}
+.sdp-shotrail-head{
+  display:flex; align-items:center; gap:7px; padding:8px 10px; flex:none;
+  border-bottom:1px solid var(--sdp-line); font-size:11.5px; color:var(--sdp-ink);
+  position:sticky; top:0; background:var(--sdp-surface); z-index:1;
+}
+.sdp-shotrail-head b{font-weight:700;}
+.sdp-shotrail-count{min-width:18px; padding:0 5px; border-radius:9px; background:var(--sdp-surface-2); color:var(--sdp-ink3); font-size:10px; text-align:center; font-variant-numeric:tabular-nums; margin-left:auto;}
+.sdp-shotrail-list{display:flex; flex-direction:column; gap:1px; padding:4px; flex:1; min-height:0; overflow:auto;}
+.sdp-shotrail-row{display:flex; align-items:center; gap:5px; width:100%; padding:5px 7px; border-radius:8px; font-size:11px; color:var(--sdp-ink2); cursor:pointer; user-select:none;}
+.sdp-shotrail-batch{margin-left:auto; padding:2px 7px; border:1px solid var(--sdp-line2); border-radius:7px; background:var(--sdp-surface); color:var(--sdp-accent-ink); font-size:10px; font-weight:600; cursor:pointer; white-space:nowrap;}
+.sdp-shotrail-batch:hover:not(:disabled){background:var(--sdp-accent-soft);}
+.sdp-shotrail-batch:disabled{opacity:.55; cursor:default;}
+.sdp-shotrail-thumb{width:36px; height:21px; flex:0 0 auto; border-radius:4px; object-fit:cover; background:var(--sdp-surface-2);}
+.sdp-shotrail-state{font-size:9.5px; color:var(--sdp-ink3); white-space:nowrap;}
+.sdp-shotrail-state.is-ok{color:var(--sdp-ok);}
+.sdp-shotrail-state.is-run{color:var(--sdp-warn-label);}
+.sdp-shotrail-state.is-fail{color:var(--sdp-danger);}
+.sdp-shotrail-act{display:flex; gap:2px;}
+.sdp-shotrail-mv.is-danger:hover{color:var(--sdp-danger); border-color:var(--sdp-danger);}
+.sdp-batchbar{margin:6px 6px 2px; padding:7px 8px; border:1px solid var(--sdp-line); border-radius:9px; background:var(--sdp-surface-2);}
+.sdp-batchbar.is-running{border-color:var(--sdp-accent); background:var(--sdp-accent-soft);}
+.sdp-batchbar-head{display:flex; align-items:center; gap:6px; font-size:10.5px; color:var(--sdp-ink2);}
+.sdp-batchbar-head b{flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-batchbar-x{padding:1px 6px; border:1px solid var(--sdp-line2); border-radius:6px; background:var(--sdp-surface); color:var(--sdp-ink3); font-size:10px; cursor:pointer;}
+.sdp-batchbar-bar{height:5px; margin:6px 0 4px; border-radius:4px; background:var(--sdp-line); overflow:hidden;}
+.sdp-batchbar-bar i{display:block; height:100%; background:var(--sdp-accent); transition:width .3s ease;}
+.sdp-batchbar-note{font-size:10px; color:var(--sdp-ink3); font-variant-numeric:tabular-nums;}
+.sdp-acard-video{width:100%; height:100%; object-fit:cover; border-radius:8px; background:#000;}
+.sdp-shotvideo-clear{padding:2px 7px; border:1px solid var(--sdp-line2); border-radius:6px; background:var(--sdp-surface); color:var(--sdp-ink3); font-size:10px; cursor:pointer; margin-left:6px;}
+.sdp-shotvideo-clear:hover{color:var(--sdp-danger); border-color:var(--sdp-danger);}
+.sdp-shotrail-row:focus-visible{outline:2px solid var(--sdp-focus); outline-offset:-2px;}
+.sdp-shotrail-row:hover{background:var(--sdp-hover);}
+.sdp-shotrail-row.is-active{background:var(--sdp-accent-soft); color:var(--sdp-accent-ink); font-weight:600;}
+.sdp-shotrail-no{width:18px; text-align:right; color:var(--sdp-ink3); font-variant-numeric:tabular-nums;}
+.sdp-shotrail-row.is-active .sdp-shotrail-no{color:var(--sdp-accent);}
+.sdp-shotrail-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-shotrail-dot{width:12px; text-align:center; font-size:10px; color:var(--sdp-ink3);}
+.sdp-shotrail-dur{font-size:10px; color:var(--sdp-ink3); font-variant-numeric:tabular-nums; white-space:nowrap;}
+.sdp-shotrail-move{display:flex; gap:2px; opacity:.55;}
+.sdp-shotrail-row:hover .sdp-shotrail-move,.sdp-shotrail-row.is-active .sdp-shotrail-move{opacity:1;}
+.sdp-shotrail-mv{width:15px; height:16px; padding:0; border:1px solid var(--sdp-line2); border-radius:4px; background:var(--sdp-surface); color:var(--sdp-ink3); font-size:9px; line-height:1; cursor:pointer;}
+.sdp-shotrail-mv:hover:not(:disabled){background:var(--sdp-hover); color:var(--sdp-ink);}
+.sdp-shotrail-mv:disabled{opacity:.3; cursor:default;}
+.sdp-shotrail-empty{padding:14px 10px; font-size:10.5px; color:var(--sdp-ink3);}
+.sdp-shotvideo{display:flex; flex-direction:column; gap:7px; padding:9px 10px 12px;}
+.sdp-shotvideo-title{font-size:11px; font-weight:700; color:var(--sdp-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-shotvideo-status{font-size:10.5px; color:var(--sdp-ink3); line-height:1.45;}
+.sdp-shotvideo-status.is-fail{color:var(--sdp-warn-label);}
+.sdp-shotvideo-progress{display:flex; flex-direction:column; gap:3px; font-size:10px; color:var(--sdp-ink3);}
+.sdp-shotvideo-bar{height:6px; border-radius:99px; background:var(--sdp-surface-2); overflow:hidden;}
+.sdp-shotvideo-bar i{display:block; height:100%; border-radius:99px; background:var(--sdp-accent); transition:width .4s ease;}
+.sdp-shotvideo-actions{display:flex; flex-direction:column; gap:6px;}
+.sdp-shotvideo-player{display:flex; flex-direction:column; gap:5px; margin-top:2px;}
+.sdp-shotvideo-video{width:100%; max-height:320px; border-radius:9px; background:#000;}
+.sdp-shotvideo-bar2{display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:10.5px; color:var(--sdp-ink3);}
+.sdp-shotvideo-download{color:var(--sdp-accent); font-weight:600; text-decoration:none; white-space:nowrap;}
+.sdp-shotvideo-download:hover{text-decoration:underline;}
+.sdp-shotvideo-empty{font-size:10.5px; color:var(--sdp-ink3); padding:18px 8px; text-align:center; border:1px dashed var(--sdp-line2); border-radius:9px; background:var(--sdp-bg);}
+@container sdp (max-width: 1120px){
+  .sdp-shotsw{grid-template-columns:1fr; margin:0;}
+  .sdp-shotsw-main{padding:0;}
+  .sdp-shotrail{position:static; max-height:none;}
+  .sdp-shotrail.is-left{border:1px solid var(--sdp-line); border-radius:12px; margin-bottom:14px;}
+  .sdp-shotrail.is-right{border:1px solid var(--sdp-line); border-radius:12px; margin-top:14px;}
+  .sdp-shotrail-list{max-height:280px; flex:none;}
+}
+.sdp-chips{display:flex; flex-wrap:wrap; gap:5px;}
+.sdp-chip{
+  display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 8px;
+  border-radius:20px; border:1px solid var(--sdp-line2); background:var(--sdp-surface);
+  color:var(--sdp-ink2); font:inherit; font-size:11px; cursor:pointer; white-space:nowrap;
+}
+.sdp-chip:hover{border-color:var(--sdp-ink3);}
+.sdp-chip.is-on{background:var(--sdp-accent-soft); border-color:color-mix(in srgb, var(--sdp-accent) 30%, transparent); color:var(--sdp-accent-ink); font-weight:600;}
+.sdp-chip.is-static{cursor:default;}
+.sdp-code{font-size:10px; font-weight:700; letter-spacing:.03em; color:var(--sdp-ink3); font-variant-numeric:tabular-nums;}
+.sdp-chip.is-on .sdp-code{color:var(--sdp-accent);}
+
+.sdp-asset{display:grid; grid-template-columns:96px 1fr; gap:12px; padding:12px; border:1px solid var(--sdp-line); border-radius:12px; margin-bottom:10px; background:color-mix(in srgb, var(--sdp-surface-2) 14%, var(--sdp-surface));}
+.sdp-thumb{width:96px; aspect-ratio:2/3; border-radius:8px; border:1px solid var(--sdp-line2); background:var(--sdp-surface-2); overflow:hidden; display:grid; place-items:center; color:var(--sdp-ink3); font-size:10px; text-align:center; padding:6px;}
+.sdp-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.sdp-asset-main{min-width:0;}
+.sdp-asset-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:7px;}
+.sdp-asset-name{font-size:13.5px; font-weight:700;}
+.sdp-asset .sdp-textarea{min-height:58px; font-size:12px;}
+.sdp-status{height:28px; border-radius:7px; font-size:11.5px; padding:0 8px; border:1px solid var(--sdp-line2); background:var(--sdp-surface); color:var(--sdp-ink2);}
+.sdp-status.is-done{color:var(--sdp-ok); border-color:color-mix(in srgb, var(--sdp-ok) 32%, transparent); background:var(--sdp-ok-soft);}
+.sdp-status.is-accepted{color:var(--sdp-ok); background:color-mix(in srgb, var(--sdp-ok) 20%, transparent); border-color:color-mix(in srgb, var(--sdp-ok) 45%, transparent);}
+
+.sdp-shots{display:flex; flex-direction:column; gap:10px;}
+.sdp-shot{border:1px solid var(--sdp-line); border-radius:12px; background:var(--sdp-surface); overflow:hidden; box-shadow:var(--sdp-shadow-sm);}
+.sdp-shot-head{display:flex; align-items:center; gap:9px; padding:9px 12px; cursor:pointer; user-select:none;}
+.sdp-shot-no{font-family:var(--sdp-serif); font-size:13px; font-weight:700; color:var(--sdp-accent); white-space:nowrap;}
+.sdp-shot-title{font-size:11px; font-weight:600; color:var(--sdp-ink2); max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-shot-meta{display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:11px; color:var(--sdp-ink3); min-width:0;}
+.sdp-shot-note{font-size:11.5px; color:var(--sdp-ink3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:60px;}
+.sdp-shot-body{padding:2px 12px 12px; border-top:1px dashed var(--sdp-line);}
+
+.sdp-stats{display:flex; flex-wrap:wrap; gap:18px; padding:12px 16px; border:1px solid var(--sdp-line); border-radius:12px; background:color-mix(in srgb, var(--sdp-surface) 65%, transparent); margin-bottom:16px;}
+.sdp-stat{display:flex; flex-direction:column; gap:1px;}
+.sdp-stat b{font-family:var(--sdp-serif); font-size:19px; line-height:1.1; font-variant-numeric:tabular-nums;}
+.sdp-stat span{font-size:10px; color:var(--sdp-ink3); letter-spacing:.08em; text-transform:uppercase;}
+.sdp-stat.is-warn b{color:var(--sdp-warn-label);}
+
+.sdp-toggle{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--sdp-ink2); cursor:pointer; padding:5px 0;}
+.sdp-toggle input{width:15px; height:15px; accent-color:var(--sdp-ok);}
+
+.sdp-modal{position:absolute; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; padding:18px; background:var(--dsw-alias-bg-mask-1, rgba(0,0,0,.32)); backdrop-filter:blur(2px);}
+.sdp-modal-card{width:min(640px,100%); max-height:min(84vh,760px); display:flex; flex-direction:column; background:var(--sdp-bg); border:1px solid var(--sdp-line2); border-radius:18px; box-shadow:0 30px 80px rgba(0,0,0,.28); overflow:hidden;}
+.sdp-modal-head{display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--sdp-line);}
+.sdp-modal-title{font-family:var(--sdp-serif); font-size:17px; font-weight:700;}
+.sdp-modal-body{padding:16px 18px 20px; overflow:auto;}
+.sdp-modal-section{margin-bottom:18px;}
+.sdp-modal-section:last-child{margin-bottom:0;}
+.sdp-modal-label{font-size:10.5px; letter-spacing:.14em; color:var(--sdp-ink3); font-weight:700; text-transform:uppercase; margin-bottom:8px;}
+.sdp-listrow{display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--sdp-line); border-radius:9px; margin-bottom:6px; background:var(--sdp-surface);}
+.sdp-listrow.is-active{border-color:var(--sdp-accent); box-shadow:0 0 0 2px var(--sdp-accent-soft);}
+.sdp-listrow .sdp-input{height:30px; flex:1; min-width:0; border-color:transparent; background:transparent; padding:0 6px; font-size:13px;}
+.sdp-listrow .sdp-input:focus{border-color:var(--sdp-line2); background:var(--sdp-surface); box-shadow:none;}
+.sdp-listrow .sdp-pick{flex:1; min-width:0; text-align:left; border:none; background:transparent; font:inherit; font-size:12.5px; color:var(--sdp-ink2); cursor:pointer; padding:4px 6px; border-radius:6px;}
+.sdp-listrow .sdp-pick:hover{background:var(--sdp-hover); color:var(--sdp-ink);}
+.sdp-newrow{display:flex; gap:7px; margin-top:8px;}
+.sdp-newrow .sdp-input{flex:1; height:32px;}
+
+.sdp-toast{
+  position:absolute; left:50%; bottom:22px; transform:translateX(-50%);
+  background:var(--sdp-ink); color:var(--sdp-bg); font-size:12.5px;
+  padding:8px 16px; border-radius:20px; box-shadow:0 10px 30px rgba(0,0,0,.22);
+  z-index:90; pointer-events:none; max-width:80%;
+}
+.sdp-help{border:1px solid var(--sdp-line); border-radius:12px; padding:12px 14px; background:color-mix(in srgb, var(--sdp-surface-2) 30%, transparent); margin-bottom:18px;}
+.sdp-help-title{font-size:12px; font-weight:700; color:var(--sdp-ink2); margin-bottom:4px;}
+.sdp-help-body{font-size:12px; color:var(--sdp-ink2); line-height:1.7;}
+.sdp-footnote{font-size:10.5px; color:var(--sdp-ink3); margin-top:18px; line-height:1.6;}
+
+.sdp-page :focus-visible{outline:2px solid var(--sdp-focus); outline-offset:2px;}
+.sdp-btn:focus-visible,.sdp-tab:focus-visible,.sdp-stageitem:focus-visible,.sdp-chip:focus-visible{outline:2px solid var(--sdp-focus); outline-offset:1px;}
+
+@container sdp (max-width: 820px){
+  .sdp-body{flex-direction:column;}
+  .sdp-rail{width:auto; border-right:none; border-bottom:1px solid var(--sdp-line); padding:8px 8px 6px; display:flex; flex-direction:column; max-height:168px;}
+  .sdp-rail-head{padding:0 4px 6px;}
+  .sdp-bar{margin:0 4px 8px;}
+  .sdp-stageitem{display:inline-flex; width:auto; margin:0 4px 4px 0; padding:6px 9px; grid-template-columns:auto auto;}
+  .sdp-stageitem .sdp-num{width:22px; height:22px; border-radius:7px;}
+  .sdp-stageitem .sdp-stagesub{display:none;}
+  .sdp-stageitem .sdp-stagebadge{display:none;}
+  .sdp-rail-stat,.sdp-rail-note{display:none;}
+  .sdp-rail-list{display:flex; flex-wrap:wrap; overflow:auto;}
+  .sdp-main{padding:16px 14px 60px;}
+  .sdp-grid2,.sdp-grid3{grid-template-columns:1fr;}
+  .sdp-row-main{grid-template-columns:1fr;}
+  .sdp-bindselect{width:100%;}
+  .sdp-bindaudio{width:100%;}
+  .sdp-boundname{max-width:100%;}
+  .sdp-asset{grid-template-columns:72px 1fr;}
+  .sdp-thumb{width:72px;}
+}
+@media (max-width: 900px){
+  .sdp-body{flex-direction:column;}
+  .sdp-rail{width:auto; border-right:none; border-bottom:1px solid var(--sdp-line); padding:8px 8px 6px; display:flex; flex-direction:column; max-height:168px;}
+  .sdp-rail-head{padding:0 4px 6px;}
+  .sdp-bar{margin:0 4px 8px;}
+  .sdp-stageitem{display:inline-flex; width:auto; margin:0 4px 4px 0; padding:6px 9px; grid-template-columns:auto auto;}
+  .sdp-stageitem .sdp-num{width:22px; height:22px; border-radius:7px;}
+  .sdp-stageitem .sdp-stagesub{display:none;}
+  .sdp-stageitem .sdp-stagebadge{display:none;}
+  .sdp-rail-stat,.sdp-rail-note{display:none;}
+  .sdp-rail-list{display:flex; flex-wrap:wrap; overflow:auto;}
+  .sdp-main{padding:16px 14px 60px;}
+  .sdp-grid2,.sdp-grid3{grid-template-columns:1fr;}
+  .sdp-row{grid-template-columns:1fr;}
+  .sdp-asset{grid-template-columns:72px 1fr;}
+  .sdp-thumb{width:72px;}
+}
+@media (max-width: 620px){
+  .sdp-top{padding:8px 10px; gap:7px;}
+  .sdp-tagline,.sdp-brandtext{display:none;}
+  .sdp-projectbtn{max-width:44vw;}
+  .sdp-actions .sdp-btn span.sdp-btnlabel{display:none;}
+  .sdp-card-head{padding:11px 12px 9px;}
+  .sdp-card-body{padding:12px;}
+  .sdp-asset{grid-template-columns:1fr;}
+  .sdp-thumb{width:100%; aspect-ratio:16/9;}
+}
+/* 深浅色不做本地覆盖：一律由 DSH 主题变量切换（body[data-ds-dark-theme] 会自动改变量值），
+   否则会出现“DSH 是浅色、插件却跟着系统切深色”的错位。 */
+`;    const CSS_EXTRA = `
+/* v0.4：镜头素材、视频、进度、时间轴 */
+.sdp-media{display:flex; flex-direction:column; gap:10px;}
+.sdp-media-row{border:1px solid var(--sdp-line); border-radius:12px; padding:10px 11px; background:color-mix(in srgb, var(--sdp-surface-2) 12%, var(--sdp-surface));}
+.sdp-media-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+.sdp-media-title{font-size:12.5px; font-weight:600; min-width:64px;}
+.sdp-media-meta{font-size:11px; color:var(--sdp-ink3);}
+.sdp-media-main{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:10px; margin-top:8px; align-items:start;}
+.sdp-video{width:100%; max-height:230px; border-radius:10px; background:#0b0b0b; display:block;}
+.sdp-video-empty{border:1px dashed var(--sdp-line2); border-radius:10px; padding:18px 10px; text-align:center; font-size:11.5px; color:var(--sdp-ink3);}
+.sdp-audio-line{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px;}
+.sdp-audio-line audio{flex:1 1 180px; min-width:120px; height:34px;}
+.sdp-badge{display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:99px; border:1px solid var(--sdp-line2); color:var(--sdp-ink2); background:var(--sdp-surface);}
+.sdp-badge.is-ok{color:var(--sdp-ok); border-color:color-mix(in srgb, var(--sdp-ok) 40%, var(--sdp-line2)); background:var(--sdp-ok-soft);}
+.sdp-badge.is-warn{color:var(--sdp-warn-label); border-color:color-mix(in srgb, var(--sdp-warn) 40%, var(--sdp-line2)); background:var(--sdp-warn-soft);}
+.sdp-progress{height:6px; border-radius:99px; background:var(--sdp-line); overflow:hidden; margin-top:8px;}
+.sdp-progress>i{display:block; height:100%; background:var(--sdp-accent); transition:width .5s;}
+.sdp-timeline{width:100%; border-collapse:collapse; font-size:11.5px; margin-top:8px;}
+.sdp-timeline th,.sdp-timeline td{text-align:left; padding:5px 6px; border-bottom:1px solid var(--sdp-line); white-space:nowrap;}
+.sdp-timeline th{font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--sdp-ink3); font-weight:700;}
+.sdp-timeline td.is-num{font-variant-numeric:tabular-nums;}
+.sdp-warnbox{border:1px solid color-mix(in srgb, var(--sdp-warn) 40%, var(--sdp-line)); background:var(--sdp-warn-soft); color:var(--sdp-warn-label); border-radius:10px; padding:8px 10px; font-size:11.5px; line-height:1.6; margin-top:8px;}
+.sdp-okbox{border:1px solid color-mix(in srgb, var(--sdp-ok) 35%, var(--sdp-line)); background:var(--sdp-ok-soft); color:var(--sdp-ok); border-radius:10px; padding:8px 10px; font-size:11.5px; margin-top:8px;}
+.sdp-h3box{border:1px solid var(--sdp-line); background:var(--sdp-surface-2); border-radius:10px; padding:10px 12px; margin:10px 0;}
+.sdp-h3box .sdp-checkline{margin:0 0 4px;}
+.sdp-h3box .sdp-hint{margin:0;}
+.sdp-settings-sub{font-size:11px; color:var(--sdp-ink3); margin:-2px 0 6px;}
+@media (max-width: 720px){ .sdp-media-main{grid-template-columns:1fr;} }
+/* 参考图选择（资产生成 /images/edits） */
+.sdp-refpick{display:flex; flex-wrap:wrap; gap:6px; padding:2px 0 4px; align-items:center;}
+.sdp-refchip{display:inline-flex; align-items:center; gap:5px; flex:none; max-width:160px; padding:3px 8px 3px 3px; border:1px solid var(--sdp-line2); border-radius:9px; background:var(--sdp-surface); color:var(--sdp-ink2); font:inherit; font-size:10.5px; cursor:pointer; white-space:nowrap;}
+.sdp-refchip img{width:22px; height:22px; object-fit:cover; border-radius:6px; display:block; background:var(--sdp-surface-2);}
+.sdp-refchip span{overflow:hidden; text-overflow:ellipsis;}
+.sdp-refchip:hover{border-color:var(--sdp-ink3);}
+.sdp-refchip.is-on{border-color:var(--sdp-accent); background:var(--sdp-accent-soft); color:var(--sdp-accent-ink); font-weight:600;}
+.sdp-refchip.is-add{border-style:dashed; color:var(--sdp-ink3); padding:3px 9px;}
+.sdp-refchip.is-add:hover{color:var(--sdp-ink); border-color:var(--sdp-ink3);}
+.sdp-refchip.is-file{padding-right:3px;}
+.sdp-refx{border:none; background:transparent; color:var(--sdp-ink3); font:inherit; font-size:13px; line-height:1; padding:0 3px; cursor:pointer; border-radius:4px;}
+.sdp-refx:hover{color:var(--sdp-danger); background:var(--sdp-danger-soft);}
+.sdp-refchip-ph{width:22px; height:22px; flex:none; display:grid; place-items:center; border-radius:6px; background:var(--sdp-surface-2); color:var(--sdp-ink3); font-size:12px;}
+.sdp-chip.is-off{opacity:.48;}
+.sdp-translate-bar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:7px;}
+.sdp-translate-hint{font-size:10.5px; color:var(--sdp-ink3);}
+.sdp-translate-bar .sdp-select{width:auto; min-width:86px; height:28px;}
+.sdp-translate{margin-top:8px; border:1px solid color-mix(in srgb, var(--sdp-accent) 22%, var(--sdp-line)); border-radius:9px; background:color-mix(in srgb, var(--sdp-accent-soft) 60%, var(--sdp-surface)); padding:8px 10px;}
+.sdp-translate.is-stale{opacity:.66;}
+.sdp-translate-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:10.5px; color:var(--sdp-ink3); margin-bottom:6px;}
+.sdp-translate-head b{font-size:11px; color:var(--sdp-ink2);}
+.sdp-translate-stale{color:var(--sdp-warn-label);}
+.sdp-translate-copy,.sdp-translate-x{margin-left:auto; border:1px solid var(--sdp-line2); background:var(--sdp-surface); color:var(--sdp-ink2); font:inherit; font-size:10px; line-height:1; padding:4px 7px; border-radius:6px; cursor:pointer;}
+.sdp-translate-x{margin-left:0;}
+.sdp-translate-copy:hover,.sdp-translate-x:hover{background:var(--sdp-surface-2); color:var(--sdp-ink);}
+.sdp-translate-body{white-space:pre-wrap; font-size:12px; line-height:1.65; color:var(--sdp-ink); user-select:text; word-break:break-word; max-height:280px; overflow:auto;}
+.sdp-batchbar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:7px 10px; margin-bottom:10px; border:1px solid var(--sdp-line); border-radius:8px; background:var(--sdp-surface-2);}
+/* v0.4.1：分镜资产缩略图 */
+.sdp-boardpreviews{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;}
+.sdp-boardthumb{position:relative; width:112px; border:1px solid var(--sdp-line2); border-radius:8px; overflow:hidden; padding:0; background:var(--sdp-surface); cursor:zoom-in;}
+.sdp-boardthumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.sdp-boardthumb .sdp-code{position:absolute; left:4px; top:4px; background:rgba(0,0,0,.62); color:#fff; padding:0 4px; border-radius:4px; font-size:9px;}
+/* v0.2：项目级/集级分层、资产库、设置、冲突条 */
+.sdp-rail-group{font-size:9.5px; letter-spacing:.16em; color:var(--sdp-ink3); font-weight:700; text-transform:uppercase; margin:10px 8px 5px;}
+.sdp-rail-group:first-of-type{margin-top:2px;}
+.sdp-toolbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px;}
+.sdp-toolbar .sdp-search{flex:1 1 200px; min-width:140px; height:32px; border:1px solid var(--sdp-line2); border-radius:9px; background:var(--sdp-surface); color:var(--sdp-ink); font:inherit; font-size:12.5px; padding:0 10px; outline:none;}
+.sdp-toolbar .sdp-search:focus{border-color:var(--sdp-focus); box-shadow:0 0 0 3px color-mix(in srgb, var(--sdp-focus) 18%, transparent);}
+.sdp-filters{display:flex; gap:4px; flex-wrap:wrap;}
+.sdp-filter{height:28px; padding:0 10px; border-radius:20px; border:1px solid var(--sdp-line2); background:transparent; color:var(--sdp-ink2); font:inherit; font-size:11.5px; cursor:pointer; white-space:nowrap;}
+.sdp-filter:hover{border-color:var(--sdp-ink3);}
+.sdp-filter.is-on{background:var(--sdp-ink); border-color:var(--sdp-ink); color:var(--sdp-bg); font-weight:600;}
+.sdp-asset-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px;}
+.sdp-acard{border:1px solid var(--sdp-line); border-radius:13px; background:var(--sdp-surface); overflow:hidden; display:flex; flex-direction:column; min-width:0; box-shadow:var(--sdp-shadow-sm);}
+.sdp-acard-thumb{aspect-ratio:4/3; background:var(--sdp-surface-2); position:relative; overflow:hidden; display:grid; place-items:center; cursor:pointer;}
+.sdp-acard-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.sdp-acard-thumb .sdp-thumb-code{font-family:var(--sdp-serif); font-size:22px; font-weight:700; color:var(--sdp-ink3); opacity:.7;}
+.sdp-acard-thumb .sdp-thumb-kind{position:absolute; left:7px; top:7px; background:rgba(0,0,0,.62); color:#fff; font-size:9.5px; letter-spacing:.08em; padding:2px 6px; border-radius:20px; backdrop-filter:blur(3px);}
+.sdp-acard-thumb .sdp-thumb-source{position:absolute; right:7px; top:7px; background:color-mix(in srgb, var(--sdp-surface) 92%, transparent); color:var(--sdp-ink2); font-size:9px; padding:2px 6px; border-radius:20px; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-acard-body{padding:9px 11px 10px; display:flex; flex-direction:column; gap:6px; min-width:0; flex:1;}
+.sdp-acard-head{display:flex; align-items:center; gap:6px; min-width:0;}
+.sdp-acard-name{font-size:13px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-acard-prompt{font-size:11px; color:var(--sdp-ink2); line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:33px;}
+.sdp-acard-audio{width:100%; height:30px; margin-top:2px;}
+/* 资产编辑弹窗里的表单：下边距大一点、提示词框更高。 */
+.sdp-assetedit .sdp-field{margin-bottom:14px;}
+.sdp-assetedit .sdp-field:last-child{margin-bottom:0;}
+.sdp-assetedit .sdp-textarea{font-size:12.5px; line-height:1.6;}
+.sdp-assetedit .sdp-prompt-area{min-height:150px;}
+.sdp-assetedit .sdp-grid3{gap:0 16px;}
+.sdp-assetedit .sdp-refpick{gap:8px;}
+/* 编辑弹窗：左边预览（点图放大）+ 右边表单；窄屏时预览收到上面一行。 */
+.sdp-assetdlg{display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; align-items:start;}
+.sdp-assetdlg-thumb{width:100%; border:1px solid var(--sdp-line2); border-radius:10px; overflow:hidden; background:var(--sdp-surface-2); padding:0; display:grid; place-items:center; aspect-ratio:4/3; cursor:zoom-in;}
+.sdp-assetdlg-thumb img{width:100%; height:100%; object-fit:contain; display:block;}
+.sdp-assetdlg-thumb.is-empty{font-family:var(--sdp-serif); font-size:26px; font-weight:700; color:var(--sdp-ink3); opacity:.7; cursor:default;}
+.sdp-assetdlg-audio{width:100%; margin-top:8px; height:32px;}
+.sdp-assetdlg-video{width:100%; border-radius:10px; background:#000; display:block;}
+@media (max-width:760px){
+  .sdp-assetdlg{grid-template-columns:1fr;}
+  .sdp-assetdlg-thumb{max-width:200px;}
+}
+.sdp-source{font-size:9.5px; color:var(--sdp-accent-ink); background:var(--sdp-accent-soft); border-radius:20px; padding:1px 7px; white-space:nowrap; max-width:150px; overflow:hidden; text-overflow:ellipsis;}
+.sdp-busy{display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--sdp-ink3);}
+.sdp-spinner{width:12px; height:12px; border:2px solid var(--sdp-line2); border-top-color:var(--sdp-accent); border-radius:50%; display:inline-block; animation:sdp-spin .7s linear infinite;}
+@keyframes sdp-spin{to{transform:rotate(360deg);}}
+.sdp-banner{border:1px solid color-mix(in srgb, var(--sdp-danger) 35%, var(--sdp-line)); background:var(--sdp-danger-soft); color:var(--sdp-danger); border-radius:12px; padding:10px 13px; margin-bottom:16px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px;}
+.sdp-banner b{font-size:12.5px;}
+.sdp-banner .sdp-banner-actions{margin-left:auto; display:flex; gap:6px;}
+.sdp-banner.is-info{border-color:var(--sdp-line2); background:var(--sdp-surface-2); color:var(--sdp-ink2);}
+.sdp-epbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:9px 12px; border:1px solid var(--sdp-line); border-radius:11px; background:color-mix(in srgb, var(--sdp-surface-2) 25%, transparent); margin-bottom:14px; font-size:12px; color:var(--sdp-ink2);}
+.sdp-epbar b{color:var(--sdp-ink);}
+.sdp-epbar .sdp-epbar-actions{margin-left:auto; display:flex; gap:5px; flex-wrap:wrap;}
+.sdp-chaptertext{white-space:pre-wrap; line-height:1.8; font-size:12.5px; color:var(--sdp-ink2); max-height:260px; overflow:auto; padding:10px 12px; border:1px dashed var(--sdp-line2); border-radius:9px; background:var(--sdp-bg); margin-top:9px;}
+.sdp-fieldrow{display:grid; grid-template-columns:1fr 1fr; gap:0 12px;}
+.sdp-settings-sec{border:1px solid var(--sdp-line); border-radius:12px; padding:13px 14px; margin-bottom:12px; background:color-mix(in srgb, var(--sdp-surface-2) 18%, var(--sdp-surface));}
+.sdp-settings-sec h4{margin:0 0 10px; font-family:var(--sdp-serif); font-size:14px;}
+.sdp-setting-grid{display:grid; grid-template-columns:150px 1fr; gap:7px 10px; align-items:center; font-size:12px;}
+.sdp-setting-grid label{color:var(--sdp-ink2);}
+.sdp-setting-grid .sdp-input{height:32px;}
+.sdp-settings-note{font-size:10.5px; color:var(--sdp-ink3); line-height:1.55; margin-top:9px;}
+.sdp-checkline{display:flex; align-items:center; gap:7px; font-size:11.5px; color:var(--sdp-ink2); margin-top:7px;}
+.sdp-modal-wide .sdp-modal-card{width:min(860px,100%);}
+.sdp-pick-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:9px; max-height:48vh; overflow:auto; padding:2px;}
+.sdp-pickcard{border:1px solid var(--sdp-line); border-radius:10px; overflow:hidden; background:var(--sdp-surface); cursor:pointer; display:flex; flex-direction:column;}
+.sdp-pickcard:hover{border-color:var(--sdp-accent);}
+.sdp-pickcard.is-on{border-color:var(--sdp-accent); box-shadow:0 0 0 2px var(--sdp-accent-soft);}
+.sdp-pickcard .sdp-pickthumb{aspect-ratio:4/3; background:var(--sdp-surface-2); display:grid; place-items:center; overflow:hidden;}
+.sdp-pickcard .sdp-pickthumb img{width:100%; height:100%; object-fit:cover;}
+.sdp-pickcard .sdp-pickmeta{padding:6px 8px; font-size:10.5px; color:var(--sdp-ink2); display:flex; flex-direction:column; gap:2px; min-width:0;}
+.sdp-pickcard .sdp-pickmeta b{font-size:11.5px; color:var(--sdp-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-empty-page{height:100%; display:flex; align-items:center; justify-content:center; padding:30px;}
+.sdp-empty-page-card{max-width:460px; text-align:center;}
+.sdp-empty-page-card h2{font-family:var(--sdp-serif); font-size:24px; margin:0 0 8px;}
+.sdp-empty-page-card p{color:var(--sdp-ink2); font-size:13px; line-height:1.7; margin:0 0 16px;}
+.sdp-loading{height:100%; display:grid; place-items:center; color:var(--sdp-ink3); font-size:13px; gap:10px;}
+.sdp-errorbox{max-width:620px; margin:60px auto; border:1px solid color-mix(in srgb, var(--sdp-danger) 35%, var(--sdp-line)); background:var(--sdp-danger-soft); color:var(--sdp-danger); border-radius:12px; padding:16px; font-size:12.5px; line-height:1.7;}
+.sdp-statusline{font-size:10.5px; color:var(--sdp-ink3); white-space:nowrap;}
+.sdp-acard .sdp-status{height:24px; font-size:10.5px; padding:0 6px;}
+.sdp-chapterpill{display:inline-flex; align-items:center; gap:4px; height:22px; padding:0 8px; border-radius:20px; background:var(--sdp-accent-soft); color:var(--sdp-accent-ink); font-size:10.5px; font-weight:600; white-space:nowrap;}
+.sdp-asset-count{font-size:10.5px; color:var(--sdp-ink3);}
+@media (max-width: 900px){
+  .sdp-asset-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));}
+  .sdp-setting-grid{grid-template-columns:1fr;}
+  .sdp-pick-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));}
+}
+.sdp-thumb-refs{position:absolute;left:7px;bottom:7px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;padding:1px 6px;border-radius:20px;letter-spacing:.04em;}
+.sdp-thumb-ratio{position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;padding:1px 6px;border-radius:20px;letter-spacing:.04em;}
+.sdp-row-main{display:grid;grid-template-columns:minmax(140px,180px) minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-width:0;}
+.sdp-row-main > *{min-width:0;}
+/* 设定集条目：名称与描述同一行、同一高度（描述仍是 textarea，可手动往下拖高）。 */
+.sdp-row-main .sdp-input,
+.sdp-row-main .sdp-textarea{height:32px; min-height:32px;}
+.sdp-row-main .sdp-textarea{padding:4px 10px; line-height:22px;}
+.sdp-bindrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 2px;border-top:1px dashed var(--sdp-line);margin-top:7px;}
+.sdp-bindlabel{font-size:10px;letter-spacing:.1em;color:var(--sdp-ink3);font-weight:700;text-transform:uppercase;}
+.sdp-bindselect{width:190px;height:28px;font-size:11.5px;padding:0 7px;}
+.sdp-bound{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;}
+.sdp-bindthumb{width:44px;height:44px;flex:none;border-radius:7px;border:1px solid var(--sdp-line2);background:var(--sdp-surface-2);overflow:hidden;padding:0;cursor:zoom-in;display:grid;place-items:center;}
+.sdp-bindthumb img{width:100%;height:100%;object-fit:contain;display:block;}
+.sdp-boundname{font-size:11.5px;color:var(--sdp-ink2);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sdp-bindaudio{height:28px;width:220px;max-width:64vw;}
+.sdp-lightbox{position:absolute;inset:0;z-index:120;background:var(--dsw-alias-bg-mask-photo, rgba(0,0,0,.88));display:flex;align-items:center;justify-content:center;padding:14px;cursor:zoom-out;}
+.sdp-lightbox img{max-width:96%;max-height:88%;object-fit:contain;border-radius:6px;background:#0b0b0b;box-shadow:0 30px 90px rgba(0,0,0,.55);}
+.sdp-lightbox-close{position:absolute;right:14px;top:12px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;font-size:18px;line-height:1;cursor:pointer;display:grid;place-items:center;}
+.sdp-lightbox-close:hover{background:rgba(255,255,255,.18);}
+.sdp-lightbox-cap{position:absolute;left:16px;bottom:14px;color:#fff;font-size:12px;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85;}
+.sdp-acard-thumb img{object-fit:contain;background:var(--sdp-surface-2);}
+@media (max-width: 900px){
+  .sdp-row-main{grid-template-columns:1fr;}
+  .sdp-bindselect{width:100%;}
+  .sdp-bindaudio{width:100%;}
+}
+/* 深色不需要单独覆盖：banner / errorbox / source / chapterpill 都走主题变量。 */
+.sdp-segbtn{border:0; background:transparent; color:var(--sdp-ink2); font:inherit; font-size:11.5px; padding:5px 12px; cursor:pointer;}
+.sdp-segbtn.is-on{background:var(--sdp-ink); color:var(--sdp-bg); font-weight:600;}
+.sdp-segbtn.is-disabled{opacity:.45; cursor:not-allowed;}
+.sdp-chip-img{width:18px; height:18px; border-radius:4px; object-fit:cover; flex:none;}
+.sdp-chip-img.is-ph{display:grid; place-items:center; background:var(--sdp-surface-2); color:var(--sdp-ink3); font-size:11px; line-height:1;}
+.sdp-chip-x{margin-left:auto; padding:0 3px; border:0; background:transparent; color:var(--sdp-ink3); font-size:11px; cursor:pointer; line-height:1;}
+.sdp-chip-x:hover{color:var(--sdp-danger);}
+.sdp-style-area{min-height:52px;}
+@media (max-width:720px){
+}
+`;
+
+const CSS_DSH = `
+/* ==========================================================================
+   DSH-native skin (0.20)
+   目标：视觉语言对齐 DSH 自身的页面 / 设置面板：
+   - 页面标题 20/28 500，说明 13/20，小节标题 16/24 500
+   - 卡片 = layer-2 填充 + 0.5px l4 描边 + 20px 圆角，无投影
+   - 输入 32px / 圆角 12 / 0.5px l4；按钮 32px / 圆角 12
+   - 悬停一律 interactive-bg-hover；不再用自造的渐变、阴影和装饰色
+   ========================================================================== */
+.sdp-page{
+  --sdp-radius: var(--dsw-radius-lg, 16px);
+  --sdp-serif: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif);
+  --sdp-sans: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif);
+  --sdp-accent-soft: var(--dsw-alias-bg-module-platform, #f5f6f7);
+  --sdp-shadow: none;
+  --sdp-shadow-sm: none;
+  font-size:14px; line-height:22px;
+}
+
+/* ---------- 顶栏：一条 52px 的页面头，不再做渐变和品牌墙 ---------- */
+.sdp-top{
+  height:52px; min-height:52px; padding:0 20px; gap:10px; flex-wrap:nowrap;
+  background:var(--dsw-alias-bg-base, #fff); background-image:none;
+  border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  box-shadow:none;
+}
+.sdp-brand{gap:8px;}
+.sdp-mark{
+  width:28px; height:28px; border-radius:8px; background:transparent;
+  color:var(--dsw-alias-label-primary, #0f1115); box-shadow:none;
+}
+.sdp-mark svg{width:22px; height:22px;}
+.sdp-brandname{
+  font-family:var(--sdp-sans); font-size:14px; font-weight:500;
+  line-height:22px; letter-spacing:0;
+}
+.sdp-tagline{display:none;}
+.sdp-sep{display:none;}
+.sdp-projectbtn{
+  height:30px; padding:0 10px; max-width:210px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:10px; background:transparent; font-size:13px;
+}
+.sdp-projectbtn:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); border-color:var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-projectbtn .sdp-pname{font-weight:500;}
+.sdp-caret{font-size:9px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-tabs{
+  flex:0 1 auto; gap:2px; padding:3px; border-radius:10px;
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-tab{
+  height:28px; padding:0 10px; border:0; border-radius:8px; background:transparent;
+  color:var(--dsw-alias-label-secondary, #43454a); font-size:12.5px;
+}
+.sdp-tab:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-tab.is-active{
+  background:var(--dsw-alias-bg-layer-1, #fff); border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  color:var(--dsw-alias-label-primary, #0f1115); font-weight:500;
+  box-shadow:0 1px 2px #0000000f;
+}
+.sdp-tab.is-add{height:28px; padding:0 8px; border:0; background:transparent; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-actions{gap:2px;}
+.sdp-actions .sdp-btn{
+  height:28px; padding:0 9px; border-color:transparent; background:transparent;
+  border-radius:8px; font-size:12px; color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-actions .sdp-btn:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-statusline{font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a); padding-right:4px;}
+
+/* ---------- 基础控件：DSH 的 32px / 12px 圆角 / 0.5px 描边 ---------- */
+.sdp-btn{
+  height:32px; padding:0 12px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:var(--dsw-radius-md, 12px); background:transparent;
+  color:var(--dsw-alias-label-primary, #0f1115); font-size:13px; font-weight:400;
+}
+.sdp-btn:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-btn.is-primary{
+  background:var(--dsw-alias-button-primary-fill, #0f1115); border-color:transparent;
+  color:var(--dsw-alias-label-primary-foreground, #fff);
+}
+.sdp-btn.is-primary:hover{background:var(--dsw-alias-button-primary-hover, #43454a);}
+.sdp-btn.is-primary:disabled{opacity:.45;}
+.sdp-btn.is-ghost{border-color:transparent; background:transparent;}
+.sdp-btn.is-ghost:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-btn.is-tiny{height:28px; padding:0 10px; border-radius:var(--dsw-radius-sm, 8px); font-size:12px;}
+.sdp-btn.is-danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary, #ec1313) 55%, transparent); color:var(--dsw-alias-state-error-primary, #ec1313);}
+.sdp-iconbtn{
+  width:28px; height:28px; border:0; border-radius:8px; background:transparent;
+  color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); color:var(--dsw-alias-label-primary, #0f1115);}
+
+.sdp-label{
+  display:flex; align-items:baseline; gap:7px; margin-bottom:4px;
+  font-size:12px; font-weight:400; letter-spacing:0; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-hint{font-size:11.5px; line-height:17px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-top:4px;}
+.sdp-input,.sdp-textarea,.sdp-select{
+  min-height:32px; padding:0 10px; border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-md, 12px); background:var(--dsw-alias-bg-layer-1, #fff);
+  color:var(--dsw-alias-label-primary, #0f1115); font-size:13px; line-height:20px;
+  transition:border-color .12s;
+}
+.sdp-textarea{padding:7px 10px; line-height:1.6;}
+.sdp-input:focus,.sdp-textarea:focus,.sdp-select:focus{
+  border-color:var(--dsw-alias-state-business-primary, #4176e6); box-shadow:none; outline:none;
+}
+.sdp-input::placeholder,.sdp-textarea::placeholder{color:var(--dsw-alias-label-dimmed, #a2a4a6);}
+.sdp-select{height:32px; padding-right:24px;}
+
+/* ---------- 左侧阶段栏：DSH 侧栏行（40px / 12px 圆角 / 悬停填充） ---------- */
+.sdp-rail{
+  width:236px; padding:18px 12px 20px;
+  border-right:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:var(--dsw-alias-bg-base, #fff);
+}
+.sdp-rail-head{padding:0 8px; margin-bottom:8px;}
+.sdp-rail-title{font-size:12px; font-weight:500; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-rail-progress{font-size:12px; color:var(--dsw-alias-label-tertiary, #8b909a); font-variant-numeric:tabular-nums;}
+.sdp-bar{height:2px; margin:0 8px 10px; border-radius:1px; background:var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-bar>i{background:var(--dsw-alias-state-business-primary, #4176e6);}
+.sdp-rail-group{
+  padding:14px 8px 4px; font-size:11px; letter-spacing:0;
+  color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-stageitem{
+  grid-template-columns:20px minmax(0,1fr) auto; gap:9px;
+  height:36px; padding:0 8px; margin-bottom:1px; border:0; border-radius:10px;
+}
+.sdp-stageitem:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-stageitem.is-active{
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7); border-color:transparent; box-shadow:none;
+}
+.sdp-stageitem.is-active::before{display:none;}
+.sdp-num{
+  width:20px; height:20px; border-radius:6px; background:transparent;
+  font-size:11px; font-weight:500; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-stageitem.is-done .sdp-num{background:transparent; color:var(--dsw-alias-state-success-primary, #22c55e);}
+.sdp-stagename{font-size:13.5px; line-height:20px; font-weight:400;}
+.sdp-stageitem.is-active .sdp-stagename{font-weight:500;}
+.sdp-stagesub{display:none;}
+.sdp-stagebadge{
+  padding:0; border:0; background:transparent; font-size:11px; font-weight:400;
+  color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-stageitem.is-done .sdp-stagebadge{color:var(--dsw-alias-label-tertiary, #8b909a);}
+/* 旧层的绿色胶囊（圆角 20px、无内边距）会压住计数文字，看着像被裁；这里统一成纯文字。 */
+.sdp-stagebadge,
+.sdp-stageitem.is-done .sdp-stagebadge{background:transparent; border:0; border-radius:0; padding:0;}
+.sdp-rail-stat{margin-top:16px; padding-top:10px; border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-rail-statrow{padding:2px 8px; font-size:12px; color:var(--dsw-alias-label-secondary, #43454a);}
+.sdp-rail-statrow b{font-weight:500; color:var(--dsw-alias-label-primary, #0f1115); font-variant-numeric:tabular-nums;}
+.sdp-rail-note{padding:10px 8px 0; font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+
+/* ---------- 主区：DSH 的 960 内容列 ---------- */
+.sdp-main{padding:28px 32px 56px;}
+.sdp-main.is-wide{padding:0;}
+.sdp-inner{max-width:880px;}
+.sdp-inner.is-wide{max-width:none; padding:0;}
+.sdp-stage-head{margin-bottom:16px;}
+.sdp-eyebrow{
+  font-size:12px; line-height:18px; letter-spacing:0; text-transform:none;
+  font-weight:400; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-eyebrow::after{display:none;}
+.sdp-sr-only{
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;
+}
+
+/* ---------- 卡片：设置卡片材质，不再用投影 ---------- */
+.sdp-card{
+  margin-bottom:24px; border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-xl, 20px); background:var(--dsw-alias-bg-layer-2, #fff);
+  box-shadow:none;
+}
+.sdp-card-head{
+  padding:16px 18px 0; border-bottom:0; background:none;
+  align-items:flex-start; gap:12px;
+}
+.sdp-card-title{font-family:var(--sdp-sans); font-size:16px; line-height:24px; font-weight:500;}
+.sdp-card-sub{font-size:12px; line-height:18px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-top:2px;}
+.sdp-card-actions{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.sdp-card-body{padding:14px 18px 18px;}
+.sdp-card-body.is-flush{padding:0;}
+
+/* ---------- 统计：DSH 的 18/500 数字 + 11px 标签 ---------- */
+.sdp-stats{
+  gap:32px; padding:0 0 18px; margin-bottom:24px; border:0; border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:0; background:transparent;
+}
+.sdp-stat{gap:2px;}
+.sdp-stat b{font-family:var(--sdp-sans); font-size:18px; line-height:24px; font-weight:500;}
+.sdp-stat span{font-size:11px; line-height:16px; letter-spacing:0; text-transform:none; color:var(--dsw-alias-label-tertiary, #8b909a);}
+
+/* ---------- 分镜工作区：三条 0.5px 分隔的列，不做浮动卡片 ---------- */
+.sdp-shotsw{
+  grid-template-columns:244px minmax(0,1fr) 264px; gap:16px;
+  justify-content:stretch; width:100%; max-width:none; margin:0;
+}
+.sdp-shotsw-main{padding:24px 28px 56px; min-width:0;}
+.sdp-shotrail{
+  position:sticky; top:0; max-height:100vh; overflow:auto;
+  padding:18px 8px; border:0; border-radius:0;
+  background:transparent; box-shadow:none;
+}
+.sdp-shotrail.is-right{border:0;}
+.sdp-shotrail-head{
+  padding:0 8px 10px; border-bottom:0; background:transparent; font-size:12px;
+  font-weight:500; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-shotrail-head b{font-size:12px; font-weight:500; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-shotrail-count{font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a); font-weight:400;}
+.sdp-shotrail-batch{
+  height:24px; padding:0 8px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary, #43454a);
+  font-size:11px; font-weight:400;
+}
+.sdp-shotrail-batch:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-shotrail-list{padding-top:6px; gap:1px;}
+/* 每一行都是同一套网格：段号 | 缩略图（没有视频也占位）| 标题 + 时长/状态 | 上移下移。
+   所有列宽固定，所以有没有缩略图、时长是一位还是两位，行与行都对得齐。
+   重新生成 / 清除视频仍在右栏（生成的入口只留一处，列表只负责导航与排序）。 */
+.sdp-shotrail-row{
+  position:relative; display:grid; grid-template-columns:16px 36px minmax(0,1fr) 38px;
+  grid-template-rows:auto auto; column-gap:6px; align-items:center;
+  min-height:44px; padding:4px 8px; border-radius:8px; font-size:12px;
+  color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-shotrail-row:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-shotrail-row.is-active{background:var(--dsw-alias-bg-module-platform, #f5f6f7); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-shotrail-no{
+  grid-column:1; grid-row:1 / span 2; justify-self:end;
+  width:16px; height:16px; border-radius:4px; background:transparent;
+  display:inline-flex; align-items:center; justify-content:center;
+  font-size:11px; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-shotrail-row.is-active .sdp-shotrail-no{background:var(--dsw-alias-bg-layer-1, #fff); color:var(--dsw-alias-label-primary, #0f1115); border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-shotrail-thumb{
+  grid-column:2; grid-row:1 / span 2; width:36px; height:24px; border-radius:4px;
+  object-fit:cover; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-shotrail-thumb.is-empty{background:var(--dsw-alias-bg-module-platform, #f5f6f7); opacity:.5;}
+.sdp-shotrail-main{grid-column:3; grid-row:1 / span 2; min-width:0; display:flex; flex-direction:column;}
+.sdp-shotrail-name{font-size:12.5px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sdp-shotrail-meta{display:flex; align-items:center; gap:6px; min-width:0; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+/* 时长与状态各占固定宽度：8 秒 / 10 秒、已生成 / 失败 都从同一列开始，行行对齐。 */
+.sdp-shotrail-dur{flex:0 0 26px; text-align:left; font-size:10.5px; font-variant-numeric:tabular-nums; white-space:nowrap;}
+.sdp-shotrail-state{flex:0 0 42px; font-size:10.5px; white-space:nowrap;}
+.sdp-shotrail-state.is-ok{color:var(--dsw-alias-state-success-primary, #22c55e);}
+.sdp-shotrail-state.is-run{color:var(--dsw-alias-state-business-primary, #4176e6);}
+.sdp-shotrail-state.is-fail{color:var(--dsw-alias-state-error-primary, #ec1313);}
+.sdp-shotrail-dot{width:10px; font-size:8px; text-align:center;}
+.sdp-shotrail-move{grid-column:4; grid-row:1 / span 2; justify-self:end; display:flex; align-items:center; gap:2px;}
+.sdp-shotrail-mv{
+  width:18px; height:18px; border:0; border-radius:5px; background:transparent;
+  color:var(--dsw-alias-label-tertiary, #8b909a); font-size:11px; line-height:1;
+}
+.sdp-shotrail-mv:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-shotrail-empty{padding:16px 8px; font-size:12px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-shotvideo{padding:4px 4px 0; gap:10px;}
+.sdp-shotvideo-title{font-size:14px; line-height:20px; font-weight:500;}
+.sdp-shotvideo-status{font-size:12px; line-height:18px; color:var(--dsw-alias-label-secondary, #43454a);}
+.sdp-shotvideo-status.is-fail{color:var(--dsw-alias-state-error-primary, #ec1313);}
+.sdp-shotvideo-actions .sdp-btn{width:100%;}
+.sdp-shotvideo-empty{
+  padding:24px 14px; border:.5px dashed var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:12px; font-size:12px; line-height:18px; color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-shotvideo-video{border-radius:10px;}
+.sdp-shotvideo-download,.sdp-shotvideo-clear{
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:8px;
+  background:transparent; color:var(--dsw-alias-label-secondary, #43454a);
+  font-size:11px; padding:4px 8px;
+}
+
+/* ---------- 分镜段卡片 ---------- */
+.sdp-shot{
+  border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-xl, 20px); background:var(--dsw-alias-bg-layer-2, #fff);
+  box-shadow:none;
+}
+.sdp-shot-head{
+  gap:12px; flex-wrap:wrap; padding:10px 14px;
+  border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:transparent;
+}
+.sdp-shot-body{padding:16px; border-top:0;}
+/* 段参数（0.27）：时长 / 比例 / 分辨率直接排进段头右侧，跟「第 N 段 + 标题」同一行；
+   左边是标题与状态角标，右边靠右对齐，容器窄了整组折到下一行（仍靠右）。 */
+.sdp-shot-headmain{display:flex; align-items:center; gap:9px; min-width:0; flex:0 1 auto;}
+.sdp-shot-headtools{display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; cursor:default;}
+.sdp-shot-param{display:flex; align-items:center; gap:6px; white-space:nowrap;}
+.sdp-shot-param-label{font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-shot-head .sdp-input,
+.sdp-shot-head .sdp-select{height:28px; min-height:28px; border-radius:var(--dsw-radius-sm, 8px); font-size:12px; padding:0 8px;}
+.sdp-shot-head .sdp-select{padding-right:22px;}
+.sdp-shot-head .sdp-input{width:52px; text-align:center; font-variant-numeric:tabular-nums;}
+.sdp-shot-actions{display:flex; align-items:center; gap:2px;}
+.sdp-shot-head .sdp-shot-no{font-size:12px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-shot-title{font-size:13px; font-weight:500;}
+.sdp-shot-meta{font-size:11px; gap:6px;}
+
+/* ---------- 资产 / 场景 / 表单行 ---------- */
+.sdp-asset{
+  padding:14px; border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-lg, 16px); background:var(--dsw-alias-bg-layer-1, #fff);
+  margin-bottom:10px;
+}
+.sdp-thumb{
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:10px;
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-row{
+  padding:12px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:12px; background:transparent;
+}
+.sdp-scene{
+  border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-lg, 16px); background:var(--dsw-alias-bg-layer-1, #fff);
+}
+.sdp-listrow{
+  padding:6px 8px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:10px; background:transparent;
+}
+.sdp-listrow.is-active{background:var(--dsw-alias-bg-module-platform, #f5f6f7);}
+.sdp-chip{
+  height:26px; padding:0 9px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:8px; background:transparent; font-size:11.5px;
+}
+.sdp-chip:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-chip.is-on{
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+  border-color:var(--dsw-alias-label-secondary, #43454a); color:var(--dsw-alias-label-primary, #0f1115);
+}
+/* 分镜段的参考图选择：等宽网格自动换行，不会横向溢出；
+   资产编辑卡里的参考图仍是原样的行内小卡（最多 4 张，还带上传/移除）。 */
+.sdp-refpick.is-grid{
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(186px, 1fr));
+  gap:6px; align-items:stretch; padding:2px 0 4px;
+}
+.sdp-refpick.is-grid .sdp-refchip{
+  display:flex; align-items:center; justify-content:flex-start; gap:5px;
+  width:100%; max-width:none; min-width:0; padding:3px 5px 3px 3px; text-align:left;
+}
+.sdp-refpick.is-grid .sdp-refchip>.sdp-refchip-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.sdp-refchip-kind{
+  flex:none; padding:0 3px; border-radius:4px; line-height:16px;
+  font-size:10px; color:var(--dsw-alias-label-tertiary, #8b909a);
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-refchip-no{flex:none; font-size:10.5px; color:var(--dsw-alias-label-tertiary, #8b909a); font-variant-numeric:tabular-nums;}
+.sdp-refchip{
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:8px;
+  background:transparent;
+}
+.sdp-refchip.is-on{background:var(--dsw-alias-bg-module-platform, #f5f6f7); border-color:var(--dsw-alias-label-secondary, #43454a); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-badge{
+  padding:0 6px; height:20px; border-radius:6px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:transparent; font-size:10.5px; font-weight:400; color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-badge.is-ok{background:var(--sdp-ok-soft); border-color:transparent; color:var(--dsw-alias-state-success-primary, #22c55e);}
+.sdp-badge.is-warn{background:var(--sdp-warn-soft); border-color:transparent; color:var(--sdp-warn-label);}
+.sdp-warnbox,.sdp-okbox{border-width:.5px; border-radius:10px; font-size:12px; line-height:18px;}
+.sdp-banner{
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:12px;
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7); color:var(--dsw-alias-label-secondary, #43454a);
+  padding:12px 14px; font-size:12.5px;
+}
+.sdp-banner b{font-size:13px; font-weight:500; color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-help{border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:12px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);}
+.sdp-footnote{font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+
+/* ---------- 弹窗：DSH 设置面板材质 ---------- */
+.sdp-modal{
+  background:var(--dsw-alias-bg-mask-1, rgba(0,0,0,.32));
+  backdrop-filter:var(--dsw-mask-blur, blur(10px));
+}
+.sdp-modal-card{
+  width:min(680px,100%); max-height:min(82vh,780px);
+  background:var(--dsw-alias-bg-layer-2, #fff);
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:var(--dsw-radius-xl, 20px);
+  box-shadow:var(--dsw-elevation-prominent, 0 24px 64px rgba(0,0,0,.24));
+}
+.sdp-modal-head{padding:16px 20px; border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-modal-title{font-family:var(--sdp-sans); font-size:16px; line-height:24px; font-weight:500;}
+.sdp-modal-body{padding:16px 20px 20px;}
+.sdp-modal-label{font-size:12px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-bottom:4px;}
+.sdp-modal-section{border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); padding:16px 0;}
+.sdp-toast{
+  background:var(--dsw-alias-label-primary, #0f1115); color:var(--dsw-alias-bg-base, #fff);
+  font-size:13px; padding:9px 15px; border-radius:12px;
+  box-shadow:0 10px 30px rgba(0,0,0,.18);
+}
+
+/* ---------- 资产筛选 / 行选中：DSH 的分段控件与行填充 ---------- */
+.sdp-filters{gap:2px; padding:3px; width:fit-content; border-radius:10px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);}
+.sdp-filter{
+  height:26px; padding:0 9px; border:0; border-radius:8px; background:transparent;
+  color:var(--dsw-alias-label-secondary, #43454a); font-size:12px;
+}
+.sdp-filter:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-filter.is-on{
+  background:var(--dsw-alias-bg-layer-1, #fff); border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  color:var(--dsw-alias-label-primary, #0f1115); font-weight:500; box-shadow:0 1px 2px #0000000d;
+}
+.sdp-listrow.is-active{border-color:var(--dsw-alias-border-l3, rgba(0,0,0,.12)); box-shadow:none;}
+.sdp-listrow .sdp-input{height:30px; border-color:transparent; background:transparent;}
+.sdp-listrow .sdp-input:focus{border-color:var(--dsw-alias-state-business-primary, #4176e6); background:var(--dsw-alias-bg-layer-1, #fff);}
+.sdp-scene-head .sdp-input{height:32px;}
+.sdp-newrow .sdp-input{height:32px;}
+
+/* ---------- 进度 / 表格 / 勾选：DSH 的单色强调 ---------- */
+.sdp-bar>i{background:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-progress{height:4px; border-radius:2px;}
+.sdp-progress>i{background:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-toggle input{accent-color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-timeline{font-size:12px; line-height:18px;}
+.sdp-timeline th{
+  padding:8px 6px; border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  font-size:11px; font-weight:500; letter-spacing:0; text-transform:none;
+  color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-timeline td{padding:8px 6px; border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+
+/* ---------- 空态 / 错误 / 焦点 ---------- */
+.sdp-empty-page-card{
+  width:min(460px,100%); padding:32px 28px; text-align:center;
+  background:var(--dsw-alias-bg-layer-2, #fff); border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-xl, 20px); box-shadow:none;
+}
+.sdp-empty-page-card h2{font-family:var(--sdp-sans); font-size:20px; line-height:28px; font-weight:500; margin:0 0 8px;}
+.sdp-empty-page-card p{color:var(--dsw-alias-label-secondary, #43454a); font-size:13px; line-height:20px; margin:0 0 20px;}
+.sdp-errorbox{
+  background:var(--dsw-alias-bg-layer-2, #fff); border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  color:var(--dsw-alias-label-primary, #0f1115); border-radius:var(--dsw-radius-xl, 20px);
+  padding:20px; font-size:13px; line-height:20px;
+}
+.sdp-btn:focus-visible,.sdp-iconbtn:focus-visible,.sdp-tab:focus-visible,.sdp-stageitem:focus-visible,
+.sdp-chip:focus-visible,.sdp-filter:focus-visible,.sdp-shotrail-row:focus-visible,.sdp-shotrail-batch:focus-visible{
+  outline:2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #4176e6));
+  outline-offset:2px;
+}
+
+
+/* ---------- 资产卡操作区（0.22.1）----------
+   时间戳和操作同一行：左边「🖼 13:16:29」，右边图标按钮（编辑 / 生成 / 补提示词 / 替换）。
+   删除收进卡片右上角，平时 opacity:0 + pointer-events:none，悬停或键盘 Tab 聚焦才出现；
+   触屏没有 hover，就常显删除、并把右上角来源标签让开 27px。 */
+.sdp-acard{position:relative;}
+.sdp-acard-del{
+  position:absolute; right:6px; top:6px; z-index:4;
+  opacity:0; pointer-events:none; transition:opacity .12s ease;
+}
+.sdp-acard:hover .sdp-acard-del{opacity:1; pointer-events:auto;}
+/* 键盘 Tab 进卡片也给出删除（鼠标点选控件不算，保持「只悬停才出现」）。 */
+.sdp-acard:has(:focus-visible) .sdp-acard-del{opacity:1; pointer-events:auto;}
+.sdp-acard-del .sdp-iconbtn{
+  width:24px; height:24px; border-radius:50%;
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:color-mix(in srgb, var(--dsw-alias-bg-layer-2, #fff) 88%, transparent);
+  color:var(--dsw-alias-label-secondary, #43454a);
+  backdrop-filter:blur(4px);
+}
+.sdp-acard:hover .sdp-thumb-source{opacity:0;}
+.sdp-thumb-source{transition:opacity .12s ease;}
+.sdp-acard-meta{display:flex; align-items:center; gap:8px; min-height:24px; margin-top:auto; padding-top:2px;}
+.sdp-acard-meta .sdp-media-meta{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums;}
+.sdp-acard-tools{display:flex; align-items:center; gap:1px; margin-left:auto; flex:none;}
+.sdp-acard-tools .sdp-iconbtn{
+  width:24px; height:24px; border-radius:6px;
+  color:var(--dsw-alias-label-tertiary, #8b909a);
+}
+.sdp-acard-tools .sdp-iconbtn:hover{
+  color:var(--dsw-alias-label-primary, #0f1115);
+  background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));
+}
+.sdp-acard-tools .sdp-iconbtn.is-on{
+  color:var(--dsw-alias-label-primary, #0f1115);
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-acard-tools .sdp-iconbtn:disabled{opacity:.4; cursor:default; background:transparent;}
+.sdp-ico{display:block; flex:none;}
+
+/* ---------- 场景 / 道具 / 角色的变体弹窗（0.24.0，角色 0.25）---------- */
+.sdp-variantbar{display:flex; align-items:center; gap:8px; margin:8px 0 10px; flex-wrap:wrap;}
+.sdp-variantbar-actions{margin-left:auto; display:flex; gap:6px; flex-wrap:wrap;}
+.sdp-staticfield{
+  min-height:32px; padding:0 10px; display:flex; align-items:center;
+  border:.5px solid var(--dsw-alias-border-l4, rgba(0,0,0,.16));
+  border-radius:var(--dsw-radius-md, 12px);
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+  color:var(--dsw-alias-label-tertiary, #8b909a); font-size:13px;
+}
+@media (hover:none){
+  .sdp-acard-del{opacity:1; pointer-events:auto;}
+  .sdp-acard-thumb .sdp-thumb-source{right:34px;}
+}
+
+/* ---------- 分镜段参考图：带变体的主卡点开选主体 / 变体（0.26.0）----------
+   参考图网格里一张主卡只占一格：主卡有变体时，点开浮层选「主体本身」或其中一张变体，
+   chip 上显示「主体 · 变体」的名字；同一个主体换图不挪位置，<Picture N> 不会跳号。 */
+.sdp-refchip{position:relative;}
+.sdp-refchip-caret{flex:none; margin-left:auto; padding-left:2px; font-size:9px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-refchip.is-on .sdp-refchip-caret{color:var(--dsw-alias-label-secondary, #43454a);}
+.sdp-refpop{
+  position:fixed; z-index:70; display:flex; flex-direction:column; gap:8px;
+  padding:10px;
+  background:var(--dsw-alias-bg-layer-2, #fff);
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:var(--dsw-radius-lg, 16px);
+  box-shadow:var(--dsw-elevation-prominent, 0 24px 64px rgba(0,0,0,.24));
+}
+.sdp-refpop-head{padding:0 2px;}
+.sdp-refpop-title{
+  font-size:13px; line-height:18px; font-weight:500; color:var(--dsw-alias-label-primary, #0f1115);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.sdp-refpop-sub{font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-top:2px;}
+.sdp-refpop-list{display:flex; flex-direction:column; gap:2px; min-height:0; overflow:auto; padding:2px;}
+.sdp-refrow{
+  display:flex; align-items:center; gap:8px; width:100%; padding:6px; border:0; border-radius:10px;
+  background:transparent; text-align:left; cursor:pointer;
+}
+.sdp-refrow:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-refrow.is-on{background:var(--dsw-alias-bg-module-platform, #f5f6f7);}
+.sdp-refrow-thumb{
+  flex:none; width:32px; height:32px; border-radius:8px; overflow:hidden;
+  display:grid; place-items:center; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+  color:var(--dsw-alias-label-tertiary, #8b909a); font-size:12px;
+}
+.sdp-refrow-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.sdp-refrow-main{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;}
+.sdp-refrow-name{
+  font-size:12px; line-height:17px; color:var(--dsw-alias-label-primary, #0f1115);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.sdp-refrow-meta{font-size:10.5px; line-height:15px; color:var(--dsw-alias-label-tertiary, #8b909a); font-variant-numeric:tabular-nums;}
+.sdp-refrow-check{flex:none; width:16px; text-align:center; font-size:12px; color:var(--dsw-alias-state-business-primary, #4176e6);}
+.sdp-refpop-empty{padding:8px 6px 4px; font-size:11.5px; line-height:17px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-refpop-empty b{display:block; font-size:12px; font-weight:500; color:var(--dsw-alias-label-secondary, #43454a); margin-bottom:2px;}
+.sdp-refpop-foot{display:flex; align-items:center; gap:6px; padding-top:6px; border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-refpop-foot .sdp-btn:first-child{margin-right:auto;}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 1180px){
+  .sdp-shotsw{grid-template-columns:minmax(0,1fr); }
+  .sdp-shotrail,.sdp-shotrail.is-right{position:static; max-height:none; border:0; padding:14px 16px;}
+  .sdp-shotsw-main{padding:20px 20px 40px;}
+  /* 上下排时列表铺满会拉得太散：限宽到 560，行还是原来那一套网格。 */
+  .sdp-shotrail.is-left{max-width:560px;}
+}
+@media (max-width: 900px){
+  .sdp-top{height:auto; padding:8px 12px; flex-wrap:wrap;}
+  .sdp-tab.is-add{display:none;}
+  .sdp-body{flex-direction:column;}
+  .sdp-rail{width:auto; border-right:0; border-bottom:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); padding:10px 12px; overflow:visible;}
+  .sdp-rail-list{display:flex; flex-wrap:wrap; gap:4px;}
+  .sdp-rail-group{display:none;}
+  .sdp-stageitem{width:auto;}
+  .sdp-rail-stat,.sdp-rail-note{display:none;}
+  .sdp-main{padding:20px 16px 48px;}
+  .sdp-inner{max-width:none;}
+  .sdp-actions{width:100%; margin-left:0; flex-wrap:wrap;}
+  .sdp-stats{gap:22px;}
+  /* 窄屏：卡片最小 200（一行 4 个图标按钮 + 时间戳要 176），图标再收到 22px、去掉间距。 */
+  .sdp-asset-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));}
+  .sdp-acard-tools{gap:0;}
+  .sdp-acard-tools .sdp-iconbtn{width:22px; height:22px;}
+}
+@media (max-width: 620px){
+  /* 窄屏：参数组占满一整行，标签留在控件左边，仍靠右对齐。 */
+  .sdp-shot-headtools{width:100%; gap:8px;}
+  .sdp-shot-headtools .sdp-shot-actions{margin-left:auto;}
+}
+`;
+
+    // ============================================================
+    // 宿主 RPC 与本地状态
+    // ============================================================
+    const S = {
+      ready: false, loading: true, loadingProject: false, error: '',
+      projects: [], project: null, rev: 0, episodeId: '',
+      dirty: false, saving: false, conflict: null,
+      stage: 'brief', modal: null, help: false,
+      assetFilter: 'all', assetSearch: '', assetOpen: '', variantFor: '',
+      // 分镜段参考图的变体选择浮层：{ shotId, parentId, rect }，rect 是 chip 的视口坐标。
+      refPick: { shotId: '', parentId: '', rect: null },
+      pickProjectId: '', pickProject: null, pickBusy: '',
+      busy: {}, toast: null, root: '', settings: null,
+      novelText: '', novelTitle: '', novelCreate: true, lightbox: null,
+      jobs: [], renderInfo: null, h3Info: null, hostVersion: '',
+      batch: { running: false, done: 0, total: 0, skipped: 0, failed: 0, current: '', stop: false },
+    };
+    const subs = new Set();
+    function emit() { subs.forEach((fn) => { try { fn(); } catch { /* 单个订阅者崩不影响其他 */ } }); }
+    function useStore() {
+      const [, force] = React.useReducer((x) => x + 1, 0);
+      useEffect(() => {
+        subs.add(force);
+        return () => { subs.delete(force); };
+      }, []);
+    }
+    let toastTimer = 0;
+    function toast(msg) {
+      S.toast = String(msg || '');
+      emit();
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { S.toast = null; emit(); }, 3200);
+    }
+    async function api(method, args) {
+      let res;
+      try {
+        res = await fetch(API_BASE + '/rpc', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ method, args: args || {} }),
+        });
+      } catch (e) {
+        throw new Error(T('rpcFailed') + '：' + ((e && e.message) || e));
+      }
+      let body = null;
+      const raw = await res.text();
+      try { body = JSON.parse(raw); } catch { /* 非 JSON */ }
+      if (!body) throw new Error(T('offlineHint'));
+      if (!res.ok || body.error) {
+        const msg = String(body.error || ('HTTP ' + res.status));
+        throw new Error(/未知操作/.test(msg) ? (msg + '（宿主仍是旧代码：重启 Harness 后 v0.4 功能生效）') : msg);
+      }
+      return body;
+    }
+    function uid(prefix) { return prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
+    function str(v) { return typeof v === 'string' ? v : (v == null ? '' : String(v)); }
+    function arr(v) { return Array.isArray(v) ? v : []; }
+    function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
+    function uniq(list) { return [...new Set(arr(list).map(str).filter(Boolean))]; }
+    function shotAspect(project, shot) {
+      return (shot && SHOT_RATIOS.indexOf(str(shot.aspect)) >= 0) ? str(shot.aspect)
+        : (project && project.brief && project.brief.aspect) || '9:16';
+    }
+    function shotResolution(shot) {
+      const n = num(shot && shot.resolution, SHOT_RESOLUTION_DEFAULT);
+      return SHOT_RESOLUTIONS.indexOf(n) >= 0 ? n : SHOT_RESOLUTION_DEFAULT;
+    }
+    function shotRefIds(shot) {
+      const ids = uniq(shot && shot.refIds);
+      return ids.length ? ids.slice(0, MAX_SHOT_REFS)
+        : uniq(arr(shot && shot.storyboardIds).concat(arr(shot && shot.assetIds))).slice(0, MAX_SHOT_REFS);
+    }
+    function shotVoiceIds(shot) {
+      const ids = uniq(shot && shot.voiceIds);
+      return (ids.length ? ids : uniq(shot && shot.voiceId ? [shot.voiceId] : [])).slice(0, MAX_SHOT_VOICES);
+    }
+    /** 分镜提示词：videoPrompt 是唯一来源，原文原样发给视频模型。 */
+    function shotPromptText(shot) {
+      return str(shot && shot.videoPrompt).trim();
+    }
+
+    function shotSpeech(shot) {
+      const direct = speechText(shot && shot.dialogue);
+      if (direct) return direct;
+      const prompt = shotPromptText(shot);
+      return /<d>[\s\S]*?<\/d>/i.test(prompt) ? speechText(prompt) : '';
+    }
+    /** 保存参考图时同时维护旧字段，保证旧工具/交付稿仍能读。 */
+    function setShotRefs(shot, project, ids) {
+      shot.refIds = uniq(ids).slice(0, MAX_SHOT_REFS);
+      shot.storyboardIds = shot.refIds.filter((id) => {
+        const a = project.assets.find((x) => x.id === id);
+        return a && a.kind === 'storyboard';
+      });
+      shot.assetIds = shot.refIds.filter((id) => shot.storyboardIds.indexOf(id) < 0);
+    }
+    function setShotVoices(shot, ids) {
+      shot.voiceIds = uniq(ids).slice(0, MAX_SHOT_VOICES);
+      shot.voiceId = shot.voiceIds[0] || '';
+    }
+    function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
+    function fmt(n) { return String(Math.round(Number(n || 0) * 10) / 10); }
+    function round1(n) { return Math.round(num(n, 0) * 10) / 10; }
+    // 素材时间戳（HH:MM:SS）：让「重新生成」有可见证据，而不是只有一个 toast。
+    function clock(ts) {
+      const n = num(ts, 0);
+      if (!n) return '';
+      const d = new Date(n);
+      const p = (v) => String(v).padStart(2, '0');
+      return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+    function moveIn(list, i, dir) {
+      const j = i + dir;
+      if (j < 0 || j >= list.length) return false;
+      const t = list[i]; list[i] = list[j]; list[j] = t;
+      return true;
+    }
+    function fileUrl(projectId, file) {
+      if (!file) return '';
+      return API_BASE + '/file?projectId=' + encodeURIComponent(projectId) + '&file=' + encodeURIComponent(file);
+    }
+    function openLightbox(src, title) {
+      if (!src) return;
+      S.lightbox = { src, title: title || '' };
+      emit();
+    }
+    function closeLightbox() { S.lightbox = null; emit(); }
+
+    // ============================================================
+    // 项目模型派生（与宿主同口径）
+    // ============================================================
+    const PROJECT_STAGES = [
+      { id: 'brief', n: 1, title: 'stageBrief', desc: 'descBrief', level: 'project' },
+      { id: 'bible', n: 2, title: 'stageBible', desc: 'descBible', level: 'project' },
+      { id: 'assets', n: 3, title: 'stageAssets', desc: 'descAssets', level: 'project' },
+    ];
+    // 0.14：去掉「生成片段」阶段；分镜视频直接在「分镜段」生成，成片直接由分镜段合成。
+    const EPISODE_STAGES = [
+      { id: 'script', n: 4, title: 'stageScript', desc: 'descScript', level: 'episode' },
+      { id: 'shots', n: 5, title: 'stageShots', desc: 'descShots', level: 'episode' },
+      { id: 'final', n: 6, title: 'stageFinal', desc: 'descFinal', level: 'episode' },
+    ];
+    const STAGES = PROJECT_STAGES.concat(EPISODE_STAGES);
+    const STAGE_IDS = STAGES.map((s) => s.id);
+    const BIBLE_LISTS = { character: 'characters', scene: 'scenes', prop: 'props', voice: 'voices' };
+    // 'variant'：主卡（场景 / 道具 / 角色）的变体素材——场景角度、道具角度 / 状态、角色表情 / 造型。parentId 指主卡，
+    // 不进资产库主列表，只在主卡的弹窗里出现；'angle' 是 0.23 的旧名，客户端也认。
+    const ASSET_KINDS = ['character', 'scene', 'prop', 'storyboard', 'voice', 'final', 'variant', 'other'];
+    // 资产库主列表/筛选/新建卡能选的类型（变体卡只能从场景 / 道具 / 角色卡的弹窗里建）
+    const LIBRARY_KINDS = ASSET_KINDS.filter((k) => k !== 'variant');
+    // 批量生成只覆盖参考图类资产：分镜/其他资产一律单张生成
+    const BATCH_ASSET_KINDS = ['character', 'scene', 'prop', 'voice'];
+    // 变体弹窗里的批量生成：只跑变体卡
+    const VARIANT_KINDS = ['variant'];
+    // 哪些主卡能挂变体素材（场景 = 角度；道具 = 角度 / 状态；角色 = 表情 / 造型）
+    const VARIANT_PARENT_KINDS = ['scene', 'prop', 'character'];
+    function isVariantAsset(a) { return !!a && (a.kind === 'variant' || a.kind === 'angle'); }
+    // 变体文案按主卡类型分三套：variantsOpenScene / Prop / Character
+    function variantKindTag(kind) {
+      if (kind === 'scene') return 'Scene';
+      if (kind === 'prop') return 'Prop';
+      return 'Character';
+    }
+    // 参考图角标用的类型名：跟设定集同一套叫法（角色 / 场景 / 道具 / 分镜）。
+    const REF_KIND_LABEL = {
+      character: 'characters', scene: 'scenesList', prop: 'props',
+      storyboard: 'assetKindStoryboard', voice: 'voices', variant: 'assetKindVariant', angle: 'assetKindVariant', other: 'assetKindOther',
+    };
+    const KIND_META = {
+      character: { label: 'assetKindCharacter', aspect: '2:3', usage: '角色参考' },
+      scene: { label: 'assetKindScene', aspect: '16:9', usage: '场景参考' },
+      prop: { label: 'assetKindProp', aspect: '1:1', usage: '道具参考' },
+      storyboard: { label: 'assetKindStoryboard', aspect: '16:9', usage: '分镜参考' },
+      voice: { label: 'assetKindVoice', aspect: '—', usage: '音色设计' },
+      final: { label: 'assetKindFinal', aspect: '9:16', usage: '分镜视频（自动入库）' },
+      variant: { label: 'assetKindVariant', aspect: '16:9', usage: '同卡变体' },
+      angle: { label: 'assetKindVariant', aspect: '16:9', usage: '同卡变体' },
+      other: { label: 'assetKindOther', aspect: '1:1', usage: '参考' },
+    };
+    // 分镜段参数（与宿主 store.js 同口径）
+    const SHOT_RATIOS = ['9:16', '16:9', '1:1', '4:3', '3:4', '2:3', '3:2', '21:9'];
+    const SHOT_RESOLUTIONS = [480, 720, 768, 1080];
+    const SHOT_RESOLUTION_DEFAULT = 768;
+    const MAX_SHOT_REFS = 9;
+    const MAX_SHOT_VOICES = 3;
+
+    function hostVersionAtLeast(major, minor, patch) {
+      const m = String(S.hostVersion || '').match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
+      if (!m) return false;
+      const v = [Number(m[1]), Number(m[2]), Number(m[3] || 0)];
+      const want = [major, minor, patch || 0];
+      for (let i = 0; i < 3; i += 1) {
+        if (v[i] > want[i]) return true;
+        if (v[i] < want[i]) return false;
+      }
+      return true;
+    }
+    function hostNeedsRestart() { return !hostVersionAtLeast(0, 4, 0); }
+    function hostSupportsStoryboard() { return hostVersionAtLeast(0, 4, 1); }
+    function hostSupportsVariants() { return hostVersionAtLeast(0, 24, 0); }
+    function hostSupportsCharacterVariants() { return hostVersionAtLeast(0, 25, 0); }
+    function currentProject() { return S.project; }
+    function currentEpisode() {
+      const p = S.project;
+      if (!p) return null;
+      return arr(p.episodes).find((e) => e.id === S.episodeId) || p.episodes[0] || null;
+    }
+    function assetTitle(project, a) {
+      const list = BIBLE_LISTS[a.kind] ? project.bible[BIBLE_LISTS[a.kind]] : [];
+      const ent = arr(list).find((x) => x.id === a.refId);
+      return (ent && ent.name) || a.name || '未命名';
+    }
+    function findEntity(project, kind, refId) {
+      const list = BIBLE_LISTS[kind] ? project.bible[BIBLE_LISTS[kind]] : [];
+      return arr(list).find((x) => x.id === refId) || null;
+    }
+    function assetCodeMap(assets) {
+      const map = {};
+      let n = 0;
+      let b = 0;
+      let m = 0;
+      ['character', 'scene', 'prop', 'other'].forEach((kind) => {
+        assets.filter((a) => a.kind === kind).forEach((a) => { n += 1; map[a.id] = '图' + n; });
+      });
+      assets.filter((a) => a.kind === 'storyboard').forEach((a) => { b += 1; map[a.id] = '镜' + b; });
+      assets.filter((a) => a.kind === 'voice').forEach((a) => { m += 1; map[a.id] = '声' + m; });
+      // 成片：独立编号「成1、成2…」。
+      let f = 0;
+      assets.filter((a) => a.kind === 'final').forEach((a) => { f += 1; map[a.id] = '成' + f; });
+      // 变体：场景卡的按「角1、角2…」，道具卡的按「变1、变2…」，不占「图N」的号；
+      // 按创建时间排，编号与弹窗里的顺序一致。
+      const byId = new Map(assets.map((a) => [a.id, a]));
+      const variantSeq = {};
+      assets.filter(isVariantAsset).slice()
+        .sort((x, y) => num(x.createdAt, 0) - num(y.createdAt, 0))
+        .forEach((a) => {
+          const parent = byId.get(a.parentId);
+          const prefix = parent && parent.kind === 'scene' ? '角' : '变';
+          const key = a.parentId || '';
+          variantSeq[key] = (variantSeq[key] || 0) + 1;
+          map[a.id] = prefix + variantSeq[key];
+        });
+      return map;
+    }
+    function topAssets(project) { return arr(project && project.assets).filter((a) => !isVariantAsset(a)); }
+    /** 资产库「素材」：排掉变体卡与成片卡。成片是分镜视频的镜像，不是可复用素材，不进「全部」与左栏计数。 */
+    function libraryAssets(project) { return topAssets(project).filter((a) => a.kind !== 'final'); }
+    function cardVariants(project, parentId) {
+      return arr(project && project.assets)
+        .filter((a) => isVariantAsset(a) && a.parentId === parentId)
+        .sort((x, y) => num(x.createdAt, 0) - num(y.createdAt, 0));
+    }
+    /** 分镜段参考图里的「同一个主体」：一张主卡 + 它的变体卡。
+     *  同一个主体在参考图里只占一格（选变体就换掉主体），避免同一张脸 / 同一个场景重复占位。 */
+    function refGroup(project, asset) {
+      if (!asset) return { parent: null, ids: [] };
+      const parent = isVariantAsset(asset)
+        ? arr(project.assets).find((a) => a.id === asset.parentId) || null
+        : (VARIANT_PARENT_KINDS.indexOf(asset.kind) >= 0 ? asset : null);
+      if (!parent) return { parent: null, ids: [asset.id] };
+      return { parent, ids: [parent.id].concat(cardVariants(project, parent.id).map((a) => a.id)) };
+    }
+    /** 给一个主体换参考图：位置保持不变（<Picture N> 不跳号），chosenId 为空即移除；
+     *  超出上限返回 null，由调用方提示，不静默截断。 */
+    function nextRefIds(refIds, groupIds, chosenId, max) {
+      const list = arr(refIds);
+      const ids = arr(groupIds);
+      const at = list.findIndex((id) => ids.indexOf(id) >= 0);
+      const rest = list.filter((id) => ids.indexOf(id) < 0);
+      if (!chosenId) return rest;
+      if (rest.length >= max) return null;
+      const pos = at >= 0 ? Math.min(at, rest.length) : rest.length;
+      return rest.slice(0, pos).concat(chosenId, rest.slice(pos));
+    }
+    /** 参考图 chip / 浮层里的名字：变体写成「主体 · 变体名」，弹窗里改名后也看得出属于谁。 */
+    function refAssetLabel(project, asset) {
+      if (!asset) return '';
+      if (!isVariantAsset(asset)) return assetTitle(project, asset);
+      const parent = arr(project.assets).find((a) => a.id === asset.parentId);
+      const pn = parent ? assetTitle(project, parent) : '';
+      const vn = assetTitle(project, asset);
+      if (!pn || vn.indexOf(pn) === 0) return vn;
+      return pn + ' · ' + vn;
+    }
+    /** 参考图浮层的位置：贴着 chip 展开；下方不够高就翻到上方，左右不越出视口。
+     *  这里只做个初值（在 SSR / 首帧就能看见大致位置），真实高度与容器偏移由 RefVariantPicker 挂载后校正。 */
+    function refPickStyle(rect) {
+      const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024;
+      const vh = (typeof window !== 'undefined' && window.innerHeight) || 768;
+      const w = Math.min(340, Math.max(240, vw - 24));
+      const style = { width: w + 'px', maxHeight: Math.max(200, Math.min(420, vh - 24)) + 'px' };
+      if (!rect) return Object.assign(style, { left: '12px', top: '12px' });
+      style.left = Math.round(Math.max(12, Math.min(rect.left, vw - w - 12))) + 'px';
+      const below = rect.bottom + 8;
+      style.top = Math.round((vh - below < 330 && rect.top > 340) ? Math.max(12, rect.top - 328) : below) + 'px';
+      return style;
+    }
+    function assetMissing(project) {
+      const out = [];
+      ['character', 'scene', 'prop', 'voice'].forEach((kind) => {
+        arr(project.bible[BIBLE_LISTS[kind]]).forEach((ent) => {
+          if (!project.assets.some((a) => a.kind === kind && a.refId === ent.id)) out.push({ kind, refId: ent.id, name: ent.name });
+        });
+      });
+      return out;
+    }
+    function syncAssetsLocal(project) {
+      let added = 0;
+      assetMissing(project).forEach((m) => {
+        project.assets.push({
+          id: uid('as'), kind: m.kind, name: m.name, aspect: project.brief.aspect, refId: m.refId, prompt: '', negative: '',
+          status: 'todo', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '',
+          voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now(),
+        });
+        added += 1;
+      });
+      return added;
+    }
+    function episodeStats(ep) {
+      const seconds = arr(ep.shots).reduce((s, x) => s + num(x.duration, 0), 0);
+      const chars = arr(ep.script.scenes).reduce((s, x) => s + str(x.body).replace(/\s+/g, '').length, 0);
+      return { scenes: arr(ep.script.scenes).length, shots: arr(ep.shots).length, seconds: Math.round(seconds * 10) / 10, chars };
+    }
+    function estimateSeconds(text) {
+      return Math.max(0, Math.round(String(text || '').replace(/\s+/g, '').length / 4.2));
+    }
+    function checkStage(project, stage, ep) {
+      const checks = [];
+      const add = (ok, label) => checks.push({ ok: !!ok, label });
+      const e = ep || currentEpisode();
+      if (stage === 'brief') {
+        add(str(project.brief.logline).trim(), T('briefLogline'));
+        add(str(project.brief.genre).trim() || str(project.brief.tone).trim(), T('briefGenre') + ' / ' + T('briefTone'));
+        add(num(project.brief.targetDuration, 0) > 0, T('briefTarget'));
+        add(!!str(project.brief.aspect).trim(), T('briefAspect'));
+      } else if (stage === 'bible') {
+        add(str(project.bible.worldview).trim(), T('bibleWorld'));
+        add(str(project.bible.styleAnchor).trim(), T('bibleStyle'));
+        add(project.bible.characters.length >= 1, T('characters'));
+        add(project.bible.scenes.length >= 1, T('scenesList'));
+      } else if (stage === 'assets') {
+        const missing = assetMissing(project);
+        // 变体卡是主卡（场景 / 道具 / 角色）的附属素材，不算资产库的「一张卡」，也不参与提示词闸门。
+        const cards = topAssets(project);
+        add(cards.length >= 1, T('stageAssets'));
+        add(missing.length === 0, T('assetsCovered'));
+        add(cards.length >= 1 && cards.every((a) => a.kind === 'storyboard' || a.kind === 'final' || str(a.prompt).trim()), T('checkPrompt'));
+      } else if (stage === 'script') {
+        const scenes = e ? arr(e.script.scenes) : [];
+        add(scenes.length >= 1, T('scenes'));
+        add(scenes.length >= 1 && scenes.every((s) => str(s.body).replace(/\s+/g, '').length >= 10), T('checkSceneBody'));
+      } else if (stage === 'shots') {
+        const shots = e ? arr(e.shots) : [];
+        add(shots.length >= 1, T('segments'));
+        add(shots.length >= 1 && shots.every((s) => num(s.duration, 0) > 0), T('shotsDuration'));
+        add(shots.length >= 1 && shots.every((s) => !!shotPromptText(s)), T('shotsRefPrompt'));
+        add(shots.every((s) => num(s.duration, 0) <= 15), T('checkShotLength'));
+      } else if (stage === 'final') {
+        const fin = e ? e.final : {};
+        add(!!(str(fin.url).trim() || str(fin.note).trim()), T('finalNote'));
+        add(!!fin.delivered, T('finalDelivered'));
+      }
+      return { checks, ok: checks.length > 0 && checks.every((c) => c.ok) };
+    }
+    function stageBadge(project, stage, ep) {
+      if (stage === 'brief') return [project.brief.logline, project.brief.genre, project.brief.audience, project.brief.tone].filter((x) => str(x).trim()).length + '/4';
+      if (stage === 'bible') return project.bible.characters.length + ' / ' + project.bible.scenes.length;
+      if (stage === 'assets') {
+        const missing = assetMissing(project).length;
+        return missing ? '−' + missing : String(libraryAssets(project).length);
+      }
+      if (!ep) return '';
+      if (stage === 'script') return ep.script.scenes.length + ' ' + T('scenes');
+      if (stage === 'shots') return ep.shots.length + ' ' + T('segments');
+      if (stage === 'final') return ep.final.delivered ? '✓' : (str(ep.final.url) || str(ep.final.note) ? '…' : '—');
+      return '';
+    }
+    function chapterOf(project, ep) {
+      if (!project.novel || !ep || ep.chapterIndex == null) return null;
+      return project.novel.chapters.find((c) => c.index === ep.chapterIndex) || null;
+    }
+    function sanitizeFilename(s) {
+      return String(s || 'short-drama').replace(/[\\/:*?"<>|\n\r]+/g, '_').slice(0, 60);
+    }
+    function downloadText(filename, text) {
+      try {
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+        else {
+          const ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); ta.remove();
+        }
+        toast(T('copied'));
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+
+    // ============================================================
+    // 保存 / 载入 / 外部更新
+    // ============================================================
+    let saveTimer = 0;
+    let editSeq = 0;
+    function replaceProject(p) {
+      if (!p) return;
+      S.project = p;
+      S.rev = num(p.rev, S.rev);
+      S.dirty = false;
+      S.saving = false;
+      S.conflict = null;
+      if (!arr(p.episodes).some((e) => e.id === S.episodeId)) S.episodeId = (p.episodes[0] && p.episodes[0].id) || '';
+      if (S.assetOpen && !arr(p.assets).some((a) => a.id === S.assetOpen)) S.assetOpen = '';
+      emit();
+    }
+    function touch() {
+      if (!S.project) return;
+      S.dirty = true;
+      editSeq += 1;
+      emit();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { saveNow().catch(() => { /* toast 已提示 */ }); }, 800);
+    }
+    function mutate(fn) {
+      if (!S.project) return;
+      fn(S.project);
+      S.project.updatedAt = Date.now();
+      touch();
+    }
+    async function saveNow(baseRev) {
+      if (!S.project || S.saving) return null;
+      clearTimeout(saveTimer);
+      const seq = editSeq;
+      const payload = JSON.parse(JSON.stringify(S.project));
+      S.saving = true;
+      emit();
+      try {
+        const r = await api('projectSave', { id: S.project.id, project: payload, baseRev: baseRev != null ? baseRev : S.rev });
+        if (r.conflict) {
+          S.conflict = { rev: r.rev, project: r.project };
+          S.dirty = false;
+          emit();
+          return r;
+        }
+        S.rev = r.rev;
+        if (editSeq === seq) S.dirty = false;
+        else saveTimer = setTimeout(() => { saveNow().catch(() => {}); }, 500);
+        const list = S.projects.find((p) => p.id === S.project.id);
+        if (list) { list.rev = r.rev; list.updatedAt = Date.now(); list.name = S.project.name; }
+        return r;
+      } catch (e) {
+        toast(String((e && e.message) || e));
+        S.dirty = true;
+        return null;
+      } finally {
+        S.saving = false;
+        emit();
+      }
+    }
+    async function flush() {
+      clearTimeout(saveTimer);
+      if (S.conflict) throw new Error(T('conflictTitle'));
+      while (S.saving) await new Promise((r) => setTimeout(r, 80));
+      if (S.dirty) await saveNow();
+      while (S.saving) await new Promise((r) => setTimeout(r, 80));
+      if (S.dirty || S.conflict) throw new Error(T('conflictTitle'));
+    }
+    async function openProject(id) {
+      S.loadingProject = true;
+      S.error = '';
+      emit();
+      try {
+        const r = await api('projectGet', { id });
+        S.project = r.project;
+        S.rev = r.rev;
+        S.episodeId = S.project.episodes[0] ? S.project.episodes[0].id : '';
+        S.dirty = false; S.conflict = null; S.assetOpen = '';
+        localStorage.setItem(LS_ACTIVE, id);
+        const hit = S.projects.find((p) => p.id === id);
+        if (hit) { hit.rev = r.rev; }
+      } catch (e) {
+        S.error = String((e && e.message) || e);
+      } finally {
+        S.loadingProject = false;
+        emit();
+      }
+    }
+    async function refreshProjects() {
+      try {
+        const r = await api('projectsList');
+        S.projects = r.projects || [];
+        emit();
+      } catch { /* 保留旧列表 */ }
+    }
+    async function createProject(name, initial) {
+      const r = await api('projectCreate', { name: name || T('newProject') });
+      let project = r.project;
+      if (initial) {
+        const doc = Object.assign({}, initial, { id: project.id, rev: r.rev });
+        const saved = await api('projectSave', { id: project.id, project: doc, baseRev: r.rev });
+        project = saved.project || project;
+      }
+      await refreshProjects();
+      await openProject(project.id);
+      S.stage = 'brief';
+      emit();
+      return project;
+    }
+    let booting = false;
+    async function boot() {
+      if (booting) return;
+      booting = true;
+      S.loading = true; S.error = '';
+      emit();
+      try {
+        const ping = await api('ping');
+        S.root = ping.root || '';
+        S.hostVersion = ping.version || '';
+        S.renderInfo = ping.render || null;
+        try { S.h3Info = await api('h3Info'); } catch { S.h3Info = null; }
+        const list = await api('projectsList');
+        S.projects = list.projects || [];
+        if (!S.projects.length) {
+          const legacy = loadLegacyProject();
+          if (legacy) {
+            const r = await api('projectCreate', { name: legacy.name || '迁移项目' });
+            await api('projectSave', { id: r.project.id, project: Object.assign({}, legacy, { id: r.project.id }), baseRev: r.rev });
+            localStorage.setItem(LS_LEGACY + ':migrated', '1');
+            S.projects = (await api('projectsList')).projects || [];
+          } else {
+            const demo = demoProject();
+            const r = await api('projectCreate', { name: demo.name });
+            const saved = await api('projectSave', { id: r.project.id, project: Object.assign({}, demo, { id: r.project.id }), baseRev: r.rev });
+            S.projects = (await api('projectsList')).projects || [];
+            if (saved.project) { /* 保留 */ }
+          }
+        }
+        let pid = '';
+        try { pid = localStorage.getItem(LS_ACTIVE) || ''; } catch { /* ignore */ }
+        if (!S.projects.some((p) => p.id === pid)) pid = S.projects[0].id;
+        const r = await api('projectGet', { id: pid });
+        S.project = r.project;
+        S.rev = r.rev;
+        S.episodeId = r.project.episodes[0] ? r.project.episodes[0].id : '';
+        S.ready = true;
+      } catch (e) {
+        S.error = String((e && e.message) || e);
+      } finally {
+        S.loading = false;
+        booting = false;
+        emit();
+      }
+      startPoll();
+      refreshJobs(false).then(() => {
+        if (arr(S.jobs).some((j) => j.status === 'running')) ensureJobPolling();
+      });
+    }
+    let pollTimer = 0;
+    function startPoll() {
+      clearInterval(pollTimer);
+      pollTimer = setInterval(pollTick, 5000);
+    }
+    async function pollTick() {
+      if (!S.ready || !S.project || S.loadingProject) return;
+      try {
+        const list = (await api('projectsList')).projects || [];
+        S.projects = list;
+        const cur = list.find((p) => p.id === S.project.id);
+        if (!cur) { emit(); return; }
+        if (cur.rev !== S.rev && !S.dirty && !S.saving && !S.conflict) {
+          const r = await api('projectGet', { id: cur.id });
+          S.project = r.project;
+          S.rev = r.rev;
+          if (!arr(r.project.episodes).some((e) => e.id === S.episodeId)) S.episodeId = r.project.episodes[0] ? r.project.episodes[0].id : '';
+          toast(T('synced'));
+        }
+        emit();
+      } catch { /* 网络抖动忽略 */ }
+    }
+    function blankEpisode(title) {
+      return {
+        id: uid('ep'), title: title || '第1集', chapterIndex: null, stage: 'script',
+        script: { scenes: [] }, shots: [], clips: [],
+        final: { url: '', note: '', delivered: false, checks: { sound: false, color: false, subtitle: false, loudness: false } },
+        createdAt: Date.now(), updatedAt: Date.now(),
+      };
+    }
+    function stageDone(stage) {
+      const p = S.project;
+      if (!p) return false;
+      return checkStage(p, stage, currentEpisode()).ok;
+    }
+    function nav(stage) {
+      if (!STAGE_IDS.includes(stage)) return;
+      S.stage = stage;
+      S.modal = null;
+      emit();
+    }
+    function selectEpisode(id) {
+      S.episodeId = id;
+      S.assetOpen = '';
+      emit();
+    }
+
+    // ============================================================
+    // 旧版数据迁移与示例
+    // ============================================================
+    function loadLegacyProject() {
+      try {
+        if (localStorage.getItem(LS_LEGACY + ':migrated') === '1') return null;
+        const raw = JSON.parse(localStorage.getItem(LS_LEGACY) || 'null');
+        if (!raw || !Array.isArray(raw.projects) || !raw.projects.length) return null;
+        const old = raw.projects[0];
+        const first = old.episodes && old.episodes[0];
+        if (!first) return null;
+        const project = demoProject();
+        project.name = old.name || '迁移项目';
+        project.id = '';
+        project.brief = Object.assign(project.brief, first.brief || {});
+        project.bible = Object.assign(project.bible, first.bible || {});
+        project.assets = arr(first.assets).map((a) => {
+          const bl = { character: 'characters', scene: 'scenes', prop: 'props', voice: 'voices' }[a.kind];
+          const ent = bl ? arr(first.bible && first.bible[bl]).find((x) => x.id === a.refId) : null;
+          return {
+          id: a.id || uid('as'), kind: a.kind || 'other', name: a.name || (ent && ent.name) || '',
+          aspect: (first.brief && first.brief.aspect) || '9:16', refId: a.refId || '', prompt: a.prompt || '', negative: '',
+          status: a.status || 'todo', origin: 'manual',
+          imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null,
+          createdAt: Date.now(), updatedAt: Date.now(),
+          };
+        });
+        project.episodes = arr(old.episodes).map((e, i) => ({
+          id: uid('ep'), title: e.title || '第' + (i + 1) + '集', chapterIndex: null,
+          stage: STAGE_IDS.includes(e.stage) ? e.stage : 'script',
+          script: { scenes: arr(e.scenes).map((s, j) => ({ id: s.id || uid('sc'), heading: s.heading || '', body: s.body || '', no: j + 1 })) },
+          shots: arr(e.shots).map((s, j) => ({
+            id: s.id || uid('sh'), no: j + 1, sceneId: s.sceneId || '', duration: num(s.duration, 6),
+            size: s.size || '近景', camera: s.camera || '', note: s.note || '', dialogue: s.dialogue || '',
+            assetIds: arr(s.assetIds), videoPrompt: str(s.videoPrompt),
+          })),
+          clips: arr(e.clips), final: e.final || { url: '', note: '', delivered: false, checks: {} },
+        }));
+        if (!project.episodes.length) project.episodes = demoProject().episodes;
+        return project;
+      } catch { return null; }
+    }
+    function demoProject() {
+      // 示例段：一条提示词正文（六段式排版，空块跳过）。
+      const promptOf = (a, b, c, d, e, f) => [
+        ['subject_definitions', a], ['summary', b], ['retention_analysis', c],
+        ['detailed_description', d], ['overall_soundscape', e], ['non_diegetic_music', f],
+      ].filter((x) => str(x[1]).trim()).map((x) => x[0] + ':\n' + str(x[1]).trim()).join('\n\n');
+      const epId = uid('ep');
+      const sc1 = uid('sc');
+      const sc2 = uid('sc');
+      const sc3 = uid('sc');
+      const chLin = uid('ch');
+      const chMom = uid('ch');
+      const scHall = uid('sx');
+      const scCorr = uid('sx');
+      const scRoom = uid('sx');
+      const prNote = uid('pp');
+      const vcLin = uid('vc');
+      const aLin = uid('as');
+      const aMom = uid('as');
+      const aHall = uid('as');
+      const aCorr = uid('as');
+      const aRoom = uid('as');
+      const aNote = uid('as');
+      const aVoice = uid('as');
+      return {
+        version: 2,
+        id: '',
+        name: '门缝里的字条',
+        brief: {
+          logline: '独居女孩每晚在门缝下收到一张字条，字迹和已故母亲一模一样。',
+          genre: '都市悬疑 · 亲情', audience: '18–35 女性，通勤碎片时间',
+          tone: '克制、发冷，最后一下心口发热',
+          notes: '全片不出现鬼。恐惧来自“太像真的”。结尾必须让观众想点下一集。',
+          aspect: '9:16', targetDuration: 60,
+        },
+        bible: {
+          worldview: '南方老城的一栋七层出租楼，声控灯坏了半年。楼里住着夜班的人、独居的人和不想被找到的人。母亲三年前去世。',
+          styleAnchor: '低饱和冷调，室内单一窗光，皮肤保留颗粒',
+          characters: [
+            { id: chLin, name: '林小满', desc: '28 岁，短发，米色风衣，眼下有淡青，动作轻，习惯先看门缝再看锁。' },
+            { id: chMom, name: '母亲', desc: '45 岁（照片/闪回），齐肩碎发别在耳后，藏蓝针织开衫，笑纹明显。' },
+          ],
+          scenes: [
+            { id: scHall, name: '出租屋玄关', desc: '狭窄，旧瓷砖，一个鞋架；门缝下有一条走廊灯的白线。' },
+            { id: scCorr, name: '楼道', desc: '声控灯忽明忽暗，防火门掉漆，转角处有一小片暖光。' },
+            { id: scRoom, name: '出租屋卧室', desc: '清晨，冷蓝窗光，叠好的毯子，架上一张母亲的照片。' },
+          ],
+          props: [{ id: prNote, name: '字条', desc: '普通便签纸，对折两次，蓝黑墨水手写字，纸角有一点起毛。' }],
+          voices: [{ id: vcLin, name: '林小满', desc: '女性，28 岁，中低音，气声偏多，语速偏慢，尾音收住；试听：妈？' }],
+        },
+        assets: [
+          { id: aLin, kind: 'character', name: '林小满', refId: chLin, prompt: 'Character reference sheet of Lin Xiaoman, a 28-year-old Chinese woman, short black hair, tired but clear eyes, beige trench coat over a grey knit, minimal makeup, neutral expression, plain warm-grey background, soft single window light, visible skin texture, 2:3.', negative: '', status: 'accepted', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aMom, kind: 'character', name: '母亲', refId: chMom, prompt: 'Character reference sheet of a 45-year-old Chinese woman, shoulder-length hair tucked behind one ear, navy knit cardigan, gentle smile lines, photograph-like realism, plain background, 2:3.', negative: '', status: 'done', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aHall, kind: 'scene', name: '出租屋玄关', refId: scHall, prompt: 'Empty interior location sheet: a narrow rented-apartment entryway at night, worn tile, one shoe rack, a thin line of corridor light under the door, no people, cool shadows with one warm edge, 16:9.', negative: '', status: 'accepted', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aCorr, kind: 'scene', name: '楼道', refId: scCorr, prompt: 'Empty interior location: a dim stairwell corridor at night, one flickering ceiling light, fire door at the end, peeling paint, no people, 16:9.', negative: '', status: 'done', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aRoom, kind: 'scene', name: '出租屋卧室', refId: scRoom, prompt: 'Empty interior location: a small rented apartment in early morning, folded blanket, a framed photo on the shelf, cold blue window light, no people, 16:9.', negative: '', status: 'done', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aNote, kind: 'prop', name: '字条', refId: prNote, prompt: 'Prop reference: a small folded note on plain paper, soft creases, handwritten Chinese characters in blue-black ink, macro detail, neutral background, 1:1.', negative: '', status: 'done', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+          { id: aVoice, kind: 'voice', name: '林小满', refId: vcLin, prompt: '女性，28 岁，中低音，气声偏多，语速偏慢，尾音收住。试听：妈？', negative: '', status: 'accepted', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: 'alloy', ttsText: '妈？', source: null, createdAt: Date.now(), updatedAt: Date.now() },
+        ],
+        novel: null,
+        episodes: [{
+          id: epId, title: '第1集 门缝', chapterIndex: null, stage: 'shots',
+          script: {
+            scenes: [
+              { id: sc1, heading: '夜 / 内 · 出租屋玄关', body: '林小满加班回来，摸黑换鞋。脚背碰到一张对折的字条。她打开手机灯，纸上是母亲的字：“别忘了关煤气。” 她抬头看厨房——灶台干干净净，煤气阀关着。', no: 1 },
+              { id: sc2, heading: '夜 / 内 · 楼道', body: '她拿着字条冲出门，楼道只有一盏忽明忽暗的灯。楼下传来脚步声。她追到转角，只看见一扇合上的防火门，门缝里还留着一点光。', no: 2 },
+              { id: sc3, heading: '晨 / 内 · 出租屋', body: '天亮。她把字条压在母亲的照片旁边。手机响了，是房东：“昨晚没人上楼，监控坏了。” 她低头，门缝下又滑进来一张纸。', no: 3 },
+            ],
+          },
+          shots: [
+            {
+              id: uid('sh'), sceneId: sc1, duration: 8, size: '近景', camera: '手持微微下压',
+              note: '她蹲下，指尖先碰到纸的凉。', dialogue: '', assetIds: [aLin, aHall, aNote],
+              videoPrompt: promptOf(
+                '<Subject 1> is Lin Xiaoman, 28, short black hair, beige trench coat. <Picture 1> is her dim entryway at night. <Picture 2> is a folded note on the tile.',
+                'Lin Xiaoman comes home, crouches, and finds a folded note by the door.',
+                'Keep the note and her fingertips in the same frame; the audience must read her hesitation before the paper.',
+                'Low handheld angle near the floor. <Subject 1> steps in, stops, crouches; her fingertip touches the folded paper first, then she picks it up. The kitchen light stays off; only the corridor light under the door draws a thin line across the tile.',
+                'Refrigerator hum, distant traffic, a key still in the lock, paper sliding on tile.', 'N/A',
+              ),
+            },
+            {
+              id: uid('sh'), sceneId: sc1, duration: 10, size: '特写', camera: '固定，浅景深',
+              note: '母亲的字。“别忘了关煤气。”', dialogue: '(S1) says: <d>[Chinese] 妈？</d>', assetIds: [aLin, aNote],
+              videoPrompt: promptOf(
+                '<Subject 1> is Lin Xiaoman. <Picture 1> is the note in her hand, handwriting readable. <Audio 1> is her breathing.',
+                'She reads the note under her phone light. The handwriting is her mother\'s.',
+                'The audience must read the handwriting with her; hold long enough to compare it to memory, not long enough to solve it.',
+                '<Subject 1> lifts the note into the phone light. Her thumb smooths one crease. Her breathing stops for half a beat, then resumes. The focus racks from her eyes to the ink, then back. She says one word, barely voiced.',
+                'Phone vibration, paper crease, a held breath, the corridor light buzzing beyond the door.', 'N/A',
+              ),
+            },
+            {
+              id: uid('sh'), sceneId: sc2, duration: 9, size: '全景', camera: '跟拍，向右甩',
+              note: '她追到转角，只看到一扇合上的防火门。', dialogue: '', assetIds: [aLin, aCorr],
+              videoPrompt: promptOf(
+                '<Subject 1> is Lin Xiaoman, coat open, note in her left hand. <Picture 1> is the stairwell corridor.',
+                'She runs out into the corridor and reaches the corner just as a fire door closes.',
+                'The sound of footsteps must arrive before the visual, so the audience leans in; the closing door pays it off without showing anyone.',
+                '<Subject 1> pushes the door open and runs down the corridor, hand on the rail. The ceiling light stutters. She reaches the corner; the fire door at the end is already closed, a thin warm line under it. She stops, breathing hard, and looks back the way she came.',
+                'Running footsteps below, a door latch, the ceiling light buzzing, her breath.', 'N/A',
+              ),
+            },
+            {
+              id: uid('sh'), sceneId: sc3, duration: 7, size: '中近景', camera: '固定，缓慢推近',
+              note: '清晨，第二张纸从门缝滑进来。', dialogue: '', assetIds: [aLin, aRoom, aNote],
+              videoPrompt: promptOf(
+                '<Subject 1> is Lin Xiaoman in morning light, hair loose. <Picture 1> is the bedroom shelf with her mother\'s photo. <Picture 2> is a note sliding under the door.',
+                'At dawn she sets the first note beside her mother\'s photo. The phone rings. A second note slides in under the door.',
+                'The photo and the new note must both stay in frame at the end, so the audience feels the repetition before the cut.',
+                'Morning. <Subject 1> places the folded note against the photo frame and squares it with one finger. Her phone buzzes; she does not pick up. Off-screen, paper slides on tile. She turns her head slowly toward the door. The camera pushes in until the photo and the new note share the frame.',
+                'Birds outside, a phone buzzing on the table, paper sliding on tile, a neighbour\'s kettle.', 'N/A',
+              ),
+            },
+          ],
+          clips: [],
+          final: { url: '', note: '', delivered: false, checks: { sound: false, color: false, subtitle: false, loudness: false } },
+          createdAt: Date.now(), updatedAt: Date.now(),
+        }],
+        createdAt: Date.now(), updatedAt: Date.now(), rev: 0,
+      };
+    }
+
+    // ============================================================
+    // 资产操作（宿主调用）
+    // ============================================================
+    function setBusy(assetId, kind) {
+      if (kind) S.busy[assetId] = kind;
+      else delete S.busy[assetId];
+      emit();
+    }
+    function pickAsset(projectId, assetId) {
+      const p = S.project;
+      return p && p.assets.find((a) => a.id === assetId);
+    }
+    function assetHasOutput(a) {
+      if (a.kind === 'voice') return !!a.audioFile;
+      if (a.kind === 'final') return !!a.videoFile;
+      return !!a.imageFile;
+    }
+    function assetCanGenerate(a) {
+      return a.kind === 'voice'
+        ? !!(str(a.ttsText).trim() || str(a.prompt).trim())
+        : !!str(a.prompt).trim();
+    }
+    function assetBatchPlan(assets, force, kinds) {
+      const allow = arr(kinds).length ? kinds : BATCH_ASSET_KINDS;
+      const eligible = arr(assets).filter((a) => allow.indexOf(a.kind) >= 0);
+      const todo = eligible.filter((a) => force || !assetHasOutput(a));
+      const ready = todo.filter(assetCanGenerate);
+      return { todo, ready, pending: ready.length, blocked: todo.length - ready.length };
+    }
+    async function assetOp(method, args, busyKind) {
+      const id = args && args.assetId;
+      if (id && busyKind) setBusy(id, busyKind);
+      try {
+        await flush();
+        const r = await api(method, args);
+        if (r.project) replaceProject(r.project);
+        return r;
+      } finally {
+        if (id) setBusy(id, null);
+      }
+    }
+    async function generateAsset(asset) {
+      if (!str(asset.prompt).trim()) { toast(T('assetNoPrompt')); return; }
+      try {
+        const r = await assetOp('assetGenerate', { projectId: S.project.id, assetId: asset.id }, 'gen');
+        toast('✅ ' + T('assetGenerate') + (r.size ? ' · ' + r.size : '')
+          + (r.asset && r.asset.imageAt ? ' · ' + clock(r.asset.imageAt) : ''));
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    async function fillAsset(asset) {
+      try {
+        const r = await assetOp('assetFillPrompt', { projectId: S.project.id, assetId: asset.id }, 'fill');
+        toast('✅ ' + T('assetFill') + '\n' + String(r.text || '').slice(0, 160));
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    async function ttsAsset(asset) {
+      try {
+        const r = await assetOp('assetTTS', { projectId: S.project.id, assetId: asset.id, text: str(asset.ttsText).trim() }, 'tts');
+        // same=true：后端对相同参数命中了缓存，返回逐字节相同的音频。别报“成功”，告诉用户改什么。
+        if (r && r.same) toast('⚠️ ' + T('assetTTSSame'));
+        else toast('✅ ' + T('assetTTS') + (r && r.asset && r.asset.audioAt ? ' · ' + clock(r.asset.audioAt) : ''));
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    async function generateAllAssets(force, assets, kinds) {
+      if (S.batch.running) return;
+      const p = S.project;
+      if (!p) return;
+      // assets 不传 = 整个资产库；变体弹窗会传入它自己的变体卡列表与 kinds=['variant']。
+      const scope = assets ? arr(assets) : p.assets;
+      const plan = assetBatchPlan(scope, force, kinds);
+      if (!plan.todo.length) { toast(T('genAllNoWork')); return; }
+      if (!plan.pending) { toast(T('genAllNoWork')); return; }
+      // 先用公开设置做一次预检，避免一口气跑出 N 条“接口未配置”
+      const ready = plan.todo.filter(assetCanGenerate);
+      const needImage = ready.some((a) => a.kind !== 'voice');
+      const needTts = ready.some((a) => a.kind === 'voice');
+      try {
+        const st = (await api('settingsGet')).settings || {};
+        S.settings = st;
+        const imgOk = st.image && st.image.baseUrl && st.image.model;
+        const ttsOk = st.tts && st.tts.baseUrl && st.tts.model;
+        if ((needImage && !imgOk) || (needTts && !ttsOk)) { toast(T('settingsRequired')); return; }
+      } catch { /* 设置查询失败就交给具体生成报错 */ }
+      const projectId = p.id;
+      S.batch = {
+        running: true, done: 0, total: plan.todo.length, skipped: 0, failed: 0,
+        current: '', stop: false, force: !!force,
+      };
+      emit();
+      let done = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const item of plan.todo) {
+        if (S.batch.stop || S.conflict) break;
+        if (!S.project || S.project.id !== projectId) break;
+        const fresh = arr(S.project.assets).find((x) => x.id === item.id);
+        if (!fresh) {
+          skipped += 1;
+          S.batch.skipped = skipped;
+          S.batch.current = item.id;
+          emit();
+          continue;
+        }
+        const name = assetTitle(S.project, fresh);
+        const isVoice = fresh.kind === 'voice';
+        const text = str(fresh.ttsText).trim() || str(fresh.prompt).trim();
+        if (!force && assetHasOutput(fresh)) {
+          skipped += 1;
+          S.batch.skipped = skipped;
+          S.batch.current = name + ' · ' + T('genAllSkipHas');
+          emit();
+          continue;
+        }
+        if (!assetCanGenerate(fresh)) {
+          skipped += 1;
+          S.batch.skipped = skipped;
+          S.batch.current = name + ' · ' + (isVoice ? T('genAllSkipNoText') : T('genAllSkipNoPrompt'));
+          emit();
+          continue;
+        }
+        S.batch.current = name;
+        emit();
+        try {
+          if (isVoice) await assetOp('assetTTS', { projectId, assetId: fresh.id, text }, 'tts');
+          else await assetOp('assetGenerate', { projectId, assetId: fresh.id }, 'gen');
+          done += 1;
+        } catch (e) {
+          failed += 1;
+          S.batch.failed = failed;
+          toast('❌ ' + name + '：' + String((e && e.message) || e));
+          if (S.conflict) break;
+        }
+        S.batch.done = done;
+        emit();
+      }
+      const stopped = S.batch.stop || !!S.conflict;
+      S.batch.running = false;
+      S.batch.stop = false;
+      S.batch.current = '';
+      emit();
+      toast(stopped ? TF('genAllStopped', { done }) : TF('genAllDone', { done, skipped, failed }));
+    }
+    async function uploadRefImage(asset, file) {
+      if (!file) return;
+      if (file.size > 20 * 1024 * 1024) { toast(T('uploadTooBig')); return; }
+      setBusy(asset.id, 'ref');
+      try {
+        await flush();
+        const q = '?projectId=' + encodeURIComponent(S.project.id) + '&assetId=' + encodeURIComponent(asset.id)
+          + '&kind=ref&mime=' + encodeURIComponent(file.type || 'image/png')
+          + '&name=' + encodeURIComponent(String(file.name || '').slice(0, 120));
+        const res = await fetch(API_BASE + '/upload' + q, {
+          method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file,
+        });
+        const raw = await res.text();
+        let body = null;
+        try { body = JSON.parse(raw); } catch { /* ignore */ }
+        if (!res.ok || !body || body.error) throw new Error((body && body.error) || ('HTTP ' + res.status));
+        if (body.project) replaceProject(body.project);
+      } catch (e) {
+        toast(String((e && e.message) || e));
+      } finally {
+        setBusy(asset.id, null);
+      }
+    }
+    async function removeRefFile(asset, file) {
+      try {
+        await flush();
+        const r = await api('assetRefDelete', { projectId: S.project.id, assetId: asset.id, file });
+        if (r.project) replaceProject(r.project);
+      } catch (e) {
+        toast(String((e && e.message) || e));
+      }
+    }
+    async function uploadAsset(asset, file) {
+      if (!file) return;
+      if (file.size > 80 * 1024 * 1024) { toast(T('uploadTooBig')); return; }
+      const kind = file.type.startsWith('audio') || asset.kind === 'voice' ? 'audio' : 'image';
+      setBusy(asset.id, 'upload');
+      try {
+        await flush();
+        const q = '?projectId=' + encodeURIComponent(S.project.id) + '&assetId=' + encodeURIComponent(asset.id)
+          + '&kind=' + kind + '&mime=' + encodeURIComponent(file.type || '');
+        const res = await fetch(API_BASE + '/upload' + q, {
+          method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file,
+        });
+        const raw = await res.text();
+        let body = null;
+        try { body = JSON.parse(raw); } catch { /* ignore */ }
+        if (!res.ok || !body || body.error) throw new Error((body && body.error) || ('HTTP ' + res.status));
+        if (body.project) replaceProject(body.project);
+        setBusy(asset.id, null);
+        const fresh = S.project && S.project.assets.find((a) => a.id === asset.id);
+        if (kind === 'image' && fresh && !str(fresh.prompt).trim()) {
+          await fillAsset(fresh);
+          toast(T('assetAutoFilled'));
+        } else {
+          toast('✅ ' + T('assetUpload') + (kind === 'image' && fresh && str(fresh.prompt).trim() ? ' · ' + T('uploadKeptPrompt') : ''));
+        }
+      } catch (e) {
+        toast(T('uploadFailed') + '：' + String((e && e.message) || e));
+      } finally {
+        setBusy(asset.id, null);
+      }
+    }
+    async function deleteAsset(asset) {
+      try {
+        await flush();
+        const r = await api('assetDelete', { projectId: S.project.id, assetId: asset.id });
+        if (r.project) replaceProject(r.project);
+        toast(T('toastDeleted'));
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    /** 打开主卡（场景 / 道具 / 角色）的变体弹窗：同一场景的不同机位、同一道具的角度 / 状态、同一角色的表情 / 造型。
+     *  宿主还是 0.23 时也允许打开：0.23 的 angle 卡按变体卡展示（只读浏览 / 生成 / 删除都还行），
+     *  新建与保存新格式由 addVariantCard 的版本闸拦住。 */
+    function openVariantModal(card) {
+      if (!card) return;
+      S.modal = 'variants';
+      S.variantFor = card.id;
+      emit();
+    }
+    /** 在某个主卡下新建一张变体卡：名字/画幅/提示词从主卡带过来，主卡图默认当参考图。 */
+    function addVariantCard(parent) {
+      if (!hostSupportsVariants()) { toast(T('hostOldVariants')); return; }
+      if (!parent || !S.project) return;
+      // 角色变体的父卡白名单是 0.25 才加的：宿主还停在 0.24 时先别建，免得被规范化吞掉。
+      if (parent.kind === 'character' && !hostSupportsCharacterVariants()) {
+        toast(T('hostOldCharacterVariants'));
+        return;
+      }
+      const id = uid('as');
+      let created = false;
+      mutate((proj) => {
+        const p0 = proj.assets.find((a) => a.id === parent.id);
+        if (!p0) return;
+        const n = proj.assets.filter((a) => isVariantAsset(a) && a.parentId === p0.id).length + 1;
+        proj.assets.push({
+          id, kind: 'variant', parentId: p0.id,
+          name: TF('variantName' + variantKindTag(p0.kind), { name: assetTitle(proj, p0), n }),
+          aspect: p0.aspect || proj.brief.aspect, refId: '',
+          prompt: p0.prompt || '', negative: '',
+          status: 'todo', origin: 'manual',
+          refIds: p0.imageFile ? [p0.id] : [], refFiles: [],
+          imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null,
+          createdAt: Date.now(), updatedAt: Date.now(),
+        });
+        created = true;
+      });
+      if (!created) return;
+      S.assetOpen = id;
+      emit();
+      toast(T('variantAdded'));
+    }
+    async function importAsset(fromProjectId, assetId) {
+      try {
+        await flush();
+        const r = await api('assetCopy', { toProjectId: S.project.id, fromProjectId, assetId });
+        if (r.project) replaceProject(r.project);
+        toast(T('assetImported'));
+        return r;
+      } catch (e) { toast(String((e && e.message) || e)); return null; }
+    }
+    async function loadPickProject(id) {
+      S.pickProjectId = id;
+      S.pickProject = null;
+      S.pickBusy = id;
+      emit();
+      try {
+        const r = await api('projectGet', { id });
+        S.pickProject = r.project;
+      } catch (e) { toast(String((e && e.message) || e)); }
+      finally { S.pickBusy = ''; emit(); }
+    }
+    async function loadSettings() {
+      try {
+        const r = await api('settingsGet');
+        S.settings = r.settings;
+        emit();
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+    async function saveSettings(patch) {
+      try {
+        const r = await api('settingsSave', { settings: patch });
+        S.settings = r.settings;
+        toast(T('settingsSaved'));
+        return true;
+      } catch (e) { toast(String((e && e.message) || e)); return false; }
+    }
+    async function exportEpisode(ep) {
+      try {
+        await flush();
+        const r = await api('exportText', { projectId: S.project.id, episodeId: ep.id });
+        downloadText(sanitizeFilename(S.project.name + '_' + ep.title) + '.txt', r.text || '');
+      } catch (e) { toast(String((e && e.message) || e)); }
+    }
+
+    // ============================================================
+    // 后台任务（视频 / 片段 / 成片）与时间轴派生
+    // ============================================================
+    function speechText(dialogue) {
+      const raw = str(dialogue);
+      if (!raw.trim()) return '';
+      const tags = [...raw.matchAll(/<d>([\s\S]*?)<\/d>/gi)].map((m) => m[1]);
+      let text;
+      if (tags.length) {
+        const zh = tags.filter((x) => /\[(?:Chinese|Mandarin|Cantonese)\]/i.test(x));
+        text = (zh.length ? zh : tags.slice(0, 1)).join(' ');
+      } else {
+        text = raw.replace(/^\s*\([^)]*\)\s*(?:says|说|说道)?\s*[:：]\s*/i, '');
+      }
+      return text
+        .replace(/\[(?:Chinese|English|Mandarin|Cantonese|Japanese)\]/gi, '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    function episodePlan(ep) {
+      let cursor = 0;
+      const shots = arr(ep && ep.shots).map((s, i) => {
+        const start = Math.round(cursor * 10) / 10;
+        const duration = Math.round(Math.max(0, num(s.duration, 0)) * 10) / 10;
+        cursor += duration;
+        const audioSeconds = Math.round(num(s.audioSeconds, 0) * 10) / 10;
+        return {
+          id: s.id, no: i + 1, sceneId: s.sceneId,
+          start, end: Math.round(cursor * 10) / 10, duration,
+          speech: speechText(s.dialogue), audioSeconds,
+          video: !!s.videoFile, audio: !!s.audioFile,
+          over: audioSeconds > 0 && audioSeconds > duration + 0.05,
+        };
+      });
+      return {
+        total: Math.round(cursor * 10) / 10,
+        shots,
+        video: shots.filter((s) => s.video).length,
+        audio: shots.filter((s) => s.audio).length,
+        speech: shots.filter((s) => s.speech).length,
+        warnings: shots.filter((s) => !s.video || s.over).length,
+      };
+    }
+    function jobStatusLabel(job) {
+      if (!job) return '';
+      if (job.status === 'running') return T('mediaJobProgress') + ' · ' + Math.round(num(job.progress, 0) * 100) + '%';
+      if (job.status === 'failed') return T('mediaVideoFailed');
+      if (job.status === 'done') return T('jobDone');
+      return job.status;
+    }
+    let seenJobs = null;
+    async function refreshJobs(showToast) {
+      if (!S.project) return;
+      let list;
+      try {
+        const r = await api('jobsList', { projectId: S.project.id });
+        list = arr(r.jobs);
+      } catch { return; }
+      if (seenJobs === null) seenJobs = new Set(list.filter((j) => j.status !== 'running').map((j) => j.id));
+      const newlyFinished = list.filter((j) => j.status !== 'running' && !seenJobs.has(j.id));
+      newlyFinished.forEach((j) => seenJobs.add(j.id));
+      S.jobs = list;
+      emit();
+      for (const j of newlyFinished) {
+        try {
+          const r = await api('jobGet', { jobId: j.id });
+          const job = r.job;
+          if (job && job.result && job.result.project) {
+            // 有未保存修改时不要用任务结果整份覆盖本地：交给冲突条处理，
+            // 否则用户刚输入的内容会被静默吃掉。
+            if (!S.dirty && !S.saving && !S.conflict) replaceProject(job.result.project);
+            else toast(T('conflictTitle'));
+          }
+          if (showToast !== false) {
+            const okMsg = job && job.kind === 'h3'
+              ? TF('h3Done', { episodes: num(job.result && job.result.episodes, 0), shots: num(job.result && job.result.shots, 0) })
+              : ('✅ ' + T('jobDone')
+                + (job && job.kind === 'final' && job.result && job.result.file ? ' · ' + job.result.file : ''));
+            toast(job && job.status === 'failed' ? ('❌ ' + job.error) : okMsg);
+          }
+        } catch { /* 结果已被清理时忽略 */ }
+      }
+    }
+    let jobTimer = 0;
+    function ensureJobPolling() {
+      if (jobTimer) return;
+      jobTimer = setInterval(async () => {
+        if (!S.project) return;
+        await refreshJobs(false);
+        if (!arr(S.jobs).some((j) => j.status === 'running')) {
+          clearInterval(jobTimer);
+          jobTimer = 0;
+        }
+      }, 2600);
+    }
+    async function runJob(method, args) {
+      await flush();
+      const r = await api(method, args);
+      if (r.job) {
+        S.jobs = [r.job].concat(arr(S.jobs).filter((j) => j.id !== r.job.id));
+        if (seenJobs) seenJobs.delete(r.job.id);
+        emit();
+        ensureJobPolling();
+      }
+      return r;
+    }
+    function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+    /** 等一个任务结束（批量生成用）：返回 job 或 null（被清理/网络失败）。 */
+    async function waitJobDone(jobId) {
+      for (let i = 0; i < 1800; i += 1) {
+        try {
+          const r = await api('jobGet', { jobId });
+          const j = r && r.job;
+          if (!j || j.status !== 'running') return j || null;
+        } catch { return null; }
+        await sleep(2000);
+      }
+      return null;
+    }
+    function episodeJobs(ep, kind) {
+      return arr(S.jobs).filter((j) => j.episodeId === ep.id && (!kind || j.kind === kind));
+    }
+    // ============================================================
+    // 基础组件
+    // ============================================================
+    function MarkIcon(props) {
+      const size = (props && props.size) || 22;
+      return h('svg', { width: size, height: size, viewBox: '0 0 64 64', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M13 25h38v24a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3V25Z', fill: 'currentColor', opacity: .22 }),
+        h('path', { d: 'M13 25h38v24a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3V25Z', stroke: 'currentColor', strokeWidth: 3, strokeLinejoin: 'round' }),
+        h('path', { d: 'M13 25l3-9h32l3 9', stroke: 'currentColor', strokeWidth: 3, strokeLinejoin: 'round' }),
+        h('path', { d: 'M23 16.5l-2 8.5M33 16.5l-2 8.5M43 16.5l-2 8.5', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round' }),
+        h('path', { d: 'M20 36h12M20 43h20M20 50h8', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round' }),
+      );
+    }
+    // 图标按钮用的线性图标（24 网格、随字色）；卡片上的操作只留图标，文案进 title / aria-label。
+    const ICON_PATHS = {
+      pen: ['M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z', 'm15 5 4 4'],
+      refresh: ['M23 4v6h-6', 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10'],
+      sparkles: ['M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z', 'M20 3v4', 'M22 5h-4'],
+      image: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 7a2 2 0 1 0 0 4 2 2 0 1 0 0-4', 'm21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21'],
+      upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm17 8-5-5-5 5', 'M12 3v12'],
+      download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
+      mic: ['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z', 'M19 10v1a7 7 0 0 1-14 0v-1', 'M12 18v4', 'M8 22h8'],
+      wave: ['M4 9v6', 'M8 6v12', 'M12 3v18', 'M16 6v12', 'M20 9v6'],
+      layers: ['m12 2-10 5 10 5 10-5-10-5z', 'm2 17 10 5 10-5', 'm2 12 10 5 10-5'],
+    };
+    function Ico(props) {
+      const size = props.size || 15;
+      return h('svg', {
+        className: 'sdp-ico', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+      }, (ICON_PATHS[props.name] || []).map((d, i) => h('path', { key: i, d })));
+    }
+    function Btn(props) {
+      return h('button', {
+        type: 'button',
+        className: 'sdp-btn' + (props.variant ? ' is-' + props.variant : '') + (props.tiny ? ' is-tiny' : ''),
+        onClick: props.onClick, disabled: props.disabled, title: props.title, 'aria-label': props.title,
+      }, props.children);
+    }
+    function IconBtn(props) {
+      return h('button', {
+        type: 'button', className: 'sdp-iconbtn' + (props.danger ? ' is-danger' : ''),
+        title: props.title, 'aria-label': props.title, disabled: props.disabled,
+        onClick: (e) => { e.stopPropagation(); if (props.onClick) props.onClick(e); },
+      }, props.children);
+    }
+    function DeleteBtn(props) {
+      const [armed, setArmed] = useState(false);
+      useEffect(() => {
+        if (!armed) return undefined;
+        const t = setTimeout(() => setArmed(false), 2600);
+        return () => clearTimeout(t);
+      }, [armed]);
+      return h(IconBtn, {
+        danger: true, title: armed ? T('confirmDelete') : (props.title || T('delete')),
+        onClick: () => { if (armed) { props.onDelete(); setArmed(false); } else setArmed(true); },
+      }, armed ? '✓' : '×');
+    }
+    /** 资产卡右下角的图标操作：文案只进 title / aria-label（悬停给出说明），图标随字色。 */
+    function CardTool(props) {
+      const cls = 'sdp-iconbtn sdp-acard-tool' + (props.on ? ' is-on' : '') + (props.extraClass ? ' ' + props.extraClass : '');
+      const body = props.busy ? h('i', { className: 'sdp-spinner' }) : h(Ico, { name: props.icon });
+      if (props.href) {
+        return h('a', { className: cls, href: props.href, download: props.download, title: props.title, 'aria-label': props.title }, body);
+      }
+      return h('button', {
+        type: 'button', className: cls, title: props.title, 'aria-label': props.title,
+        disabled: !!props.disabled,
+        onClick: (e) => { e.stopPropagation(); if (props.onClick) props.onClick(e); },
+      }, body);
+    }
+    function ArmBtn(props) {
+      const [armed, setArmed] = useState(false);
+      useEffect(() => {
+        if (!armed) return undefined;
+        const t = setTimeout(() => setArmed(false), 2600);
+        return () => clearTimeout(t);
+      }, [armed]);
+      return h(Btn, {
+        tiny: true, variant: armed ? 'primary' : (props.variant || undefined),
+        onClick: () => { if (armed) { props.onClick(); setArmed(false); } else setArmed(true); },
+        title: armed ? (props.confirm || T('confirmDelete')) : props.title,
+        disabled: !!props.disabled,
+      }, armed ? (props.confirmShort || '✓') : props.children);
+    }
+    function MoveBtns(props) {
+      return h('div', { className: 'sdp-order' },
+        h(IconBtn, { title: T('up'), disabled: props.first, onClick: props.onUp }, '↑'),
+        h(IconBtn, { title: T('down'), disabled: props.last, onClick: props.onDown }, '↓'),
+      );
+    }
+    function Card(props) {
+      return h('section', { className: 'sdp-card' + (props.className ? ' ' + props.className : '') },
+        (props.title || props.actions)
+          ? h('header', { className: 'sdp-card-head' },
+            h('div', null,
+              props.title ? h('div', { className: 'sdp-card-title' }, props.title) : null,
+              props.sub ? h('div', { className: 'sdp-card-sub' }, props.sub) : null,
+            ),
+            props.actions ? h('div', { className: 'sdp-card-actions' }, props.actions) : null,
+          )
+          : null,
+        h('div', { className: 'sdp-card-body' + (props.flush ? ' is-flush' : '') }, props.children),
+      );
+    }
+    function Field(props) {
+      // hintAsTitle：字段与控件排在同一行时（分镜段参数），说明不占版面，挂成悬停提示。
+      return h('div', {
+        className: 'sdp-field' + (props.className ? ' ' + props.className : ''),
+        title: props.hintAsTitle && props.hint ? props.hint : undefined,
+      },
+        props.label ? h('label', { className: 'sdp-label' }, props.label, props.side || null) : null,
+        props.children,
+        props.hint && !props.hintAsTitle ? h('div', { className: 'sdp-hint' }, props.hint) : null,
+      );
+    }
+    function TextInput(props) {
+      return h('input', {
+        className: 'sdp-input' + (props.serif ? ' is-serif' : '') + (props.className ? ' ' + props.className : ''),
+        value: props.value == null ? '' : props.value,
+        placeholder: props.placeholder || '',
+        onChange: (e) => props.onChange(e.target.value),
+        'aria-label': props.label || props.placeholder || '',
+        list: props.list,
+        maxLength: props.maxLength, type: props.type || 'text', inputMode: props.inputMode,
+        min: props.min, step: props.step,
+      });
+    }
+    function TextArea(props) {
+      return h('textarea', {
+        className: 'sdp-textarea' + (props.className ? ' ' + props.className : ''),
+        value: props.value == null ? '' : props.value,
+        placeholder: props.placeholder || '',
+        rows: props.rows || 3,
+        onChange: (e) => props.onChange(e.target.value),
+        'aria-label': props.label || props.placeholder || '',
+      });
+    }
+    function Select(props) {
+      return h('select', {
+        className: 'sdp-select' + (props.className ? ' ' + props.className : ''),
+        value: props.value, onChange: (e) => props.onChange(e.target.value),
+        'aria-label': props.label || '',
+      }, props.options.map((o) => h('option', { key: o.value, value: o.value }, o.label)));
+    }
+    function Empty(props) {
+      return h('div', { className: 'sdp-empty' },
+        h('div', { className: 'sdp-empty-title' }, props.title),
+        h('div', { className: 'sdp-empty-hint' }, props.hint),
+      );
+    }
+    function Stat(props) {
+      return h('div', { className: 'sdp-stat' + (props.warn ? ' is-warn' : '') },
+        h('b', null, props.value), h('span', null, props.label),
+      );
+    }
+    function Spinner(props) {
+      return h('span', { className: 'sdp-busy' }, h('i', { className: 'sdp-spinner' }), props.label || '');
+    }
+    function StatusSelect(props) {
+      return h('select', {
+        className: 'sdp-status is-' + props.value, value: props.value,
+        onChange: (e) => props.onChange(e.target.value), 'aria-label': T('assetStatus'),
+      },
+        h('option', { value: 'todo' }, T('statusTodo')),
+        h('option', { value: 'done' }, T('statusDone')),
+        h('option', { value: 'accepted' }, T('statusAccepted')),
+      );
+    }
+
+    // ============================================================
+    // 项目级：立项
+    // ============================================================
+    function BriefStage(props) {
+      const p = props.project;
+      const set = (k, v) => mutate((proj) => { proj.brief[k] = v; });
+      return h('div', null,
+        h(Card, { title: T('stageBrief'), sub: T('descBrief') },
+          h(Field, { label: T('projectName') },
+            h(TextInput, { value: p.name, serif: true, onChange: (v) => mutate((proj) => { proj.name = v; }) }),
+          ),
+          h(Field, { label: T('briefLogline'), hint: T('briefLoglinePh') },
+            h(TextArea, { value: p.brief.logline, rows: 3, placeholder: T('briefLoglinePh'), onChange: (v) => set('logline', v) }),
+          ),
+          h('div', { className: 'sdp-grid2' },
+            h(Field, { label: T('briefGenre') },
+              h(TextInput, { value: p.brief.genre, placeholder: T('briefGenrePh'), onChange: (v) => set('genre', v) }),
+            ),
+            h(Field, { label: T('briefAudience') },
+              h(TextInput, { value: p.brief.audience, placeholder: T('briefAudiencePh'), onChange: (v) => set('audience', v) }),
+            ),
+          ),
+          h(Field, { label: T('briefTone') },
+            h(TextInput, { value: p.brief.tone, placeholder: T('briefTonePh'), onChange: (v) => set('tone', v) }),
+          ),
+          h(Field, { label: T('briefNotes') },
+            h(TextArea, { value: p.brief.notes, rows: 2, placeholder: T('briefNotesPh'), onChange: (v) => set('notes', v) }),
+          ),
+        ),
+        h(Card, { title: T('briefSpec') },
+          h('div', { className: 'sdp-grid2' },
+            h(Field, { label: T('briefAspect') },
+              h(Select, {
+                value: p.brief.aspect, onChange: (v) => set('aspect', v),
+                options: [{ value: '9:16', label: '9:16 · 竖屏' }, { value: '16:9', label: '16:9 · 横屏' }, { value: '1:1', label: '1:1 · 方形' }],
+              }),
+            ),
+            h(Field, { label: T('briefTarget') },
+              h(TextInput, {
+                type: 'number', min: 0, step: 5, value: p.brief.targetDuration, inputMode: 'numeric',
+                onChange: (v) => set('targetDuration', clamp(num(v, 0), 0, 3600)),
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // ============================================================
+    // 项目级：设定集
+    // ============================================================
+    const ENTITY_META = {
+      character: { list: 'characters', title: 'characters', add: 'addCharacter', empty: 'emptyCharacters' },
+      scene: { list: 'scenes', title: 'scenesList', add: 'addScene', empty: 'emptyScenes' },
+      prop: { list: 'props', title: 'props', add: 'addProp', empty: 'emptyProps' },
+      voice: { list: 'voices', title: 'voices', add: 'addVoice', empty: 'emptyVoices' },
+    };
+    function BindAssetRow(props) {
+      const { project, kind, entity } = props;
+      const meta = ENTITY_META[kind];
+      const list = project.assets.filter((a) => a.kind === kind);
+      const bound = list.find((a) => a.refId === entity.id) || null;
+      const bind = (id) => mutate((p) => {
+        p.assets.forEach((a) => {
+          if (a.kind === kind && a.refId === entity.id && a.id !== id) a.refId = '';
+        });
+        if (!id) return;
+        const a = p.assets.find((x) => x.id === id);
+        if (!a) return;
+        a.kind = kind;
+        a.refId = entity.id;
+        if (!a.name) {
+          const ent = p.bible[meta.list].find((x) => x.id === entity.id);
+          if (ent) a.name = ent.name;
+        }
+        if (!a.aspect) a.aspect = p.brief.aspect;
+      });
+      const create = () => {
+        const id = uid('as');
+        mutate((p) => {
+          p.assets.unshift({
+            id, kind, name: entity.name || '', aspect: p.brief.aspect, refId: entity.id,
+            prompt: '', negative: '', status: 'todo', origin: 'manual',
+            imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null,
+            createdAt: Date.now(), updatedAt: Date.now(),
+          });
+        });
+        S.stage = 'assets';
+        S.assetOpen = id;
+        emit();
+      };
+      return h('div', { className: 'sdp-bindrow' },
+        h('span', { className: 'sdp-bindlabel' }, T('bindAsset')),
+        h('select', {
+          className: 'sdp-select sdp-bindselect', value: bound ? bound.id : '',
+          onChange: (e) => bind(e.target.value), 'aria-label': T('bindAsset'),
+        },
+          h('option', { value: '' }, T('unbindAsset')),
+          list.map((a) => h('option', { key: a.id, value: a.id }, assetTitle(project, a))),
+        ),
+        bound
+          ? h('div', { className: 'sdp-bound' },
+            bound.imageFile
+              ? h('button', {
+                type: 'button', className: 'sdp-bindthumb', title: T('viewLarge'),
+                onClick: () => openLightbox(fileUrl(project.id, bound.imageFile), assetTitle(project, bound)),
+              }, h('img', { src: fileUrl(project.id, bound.imageFile), alt: assetTitle(project, bound) }))
+              : null,
+            h('span', { className: 'sdp-boundname' }, assetTitle(project, bound)),
+            bound.audioFile
+              ? h('audio', { className: 'sdp-bindaudio', controls: true, preload: 'none', src: fileUrl(project.id, bound.audioFile) })
+              : null,
+            h(Btn, { tiny: true, onClick: () => { S.stage = 'assets'; S.assetOpen = bound.id; emit(); } }, T('openAsset')),
+          )
+          : h('div', { className: 'sdp-bound' },
+            h('span', { className: 'sdp-count' }, T('unbindAsset')),
+            h(Btn, { tiny: true, onClick: create }, '+ ' + T('newBoundAsset')),
+          ),
+      );
+    }
+    function EntityList(props) {
+      const { project, kind } = props;
+      const meta = ENTITY_META[kind];
+      const list = project.bible[meta.list] || [];
+      const add = () => mutate((p) => { p.bible[meta.list].push({ id: uid(kind.slice(0, 2)), name: '', desc: '' }); });
+      const setField = (id, k, v) => mutate((p) => {
+        const it = p.bible[meta.list].find((y) => y.id === id);
+        if (it) it[k] = v;
+      });
+      const del = (id) => mutate((p) => {
+        p.bible[meta.list] = p.bible[meta.list].filter((y) => y.id !== id);
+        const gone = new Set(p.assets.filter((a) => a.kind === kind && a.refId === id).map((a) => a.id));
+        p.assets = p.assets.filter((a) => !gone.has(a.id));
+        p.episodes.forEach((ep) => ep.shots.forEach((s) => { s.assetIds = arr(s.assetIds).filter((x) => !gone.has(x)); }));
+      });
+      const move = (id, dir) => mutate((p) => {
+        const i = p.bible[meta.list].findIndex((y) => y.id === id);
+        if (i >= 0) moveIn(p.bible[meta.list], i, dir);
+      });
+      return h(Card, {
+        title: T(meta.title),
+        sub: list.length ? list.length + ' ' + T('items') : '',
+        actions: h(Btn, { tiny: true, onClick: add }, '+ ' + T(meta.add)),
+      },
+        list.length === 0
+          ? h(Empty, { title: T(meta.add), hint: T(meta.empty) })
+          : h('div', { className: 'sdp-rows' }, list.map((it, i) => h('div', { className: 'sdp-row', key: it.id },
+            h('div', { className: 'sdp-row-main' },
+              h(TextInput, { value: it.name, placeholder: T('namePh'), onChange: (v) => setField(it.id, 'name', v) }),
+              h(TextArea, {
+                value: it.desc, rows: 1,
+                placeholder: kind === 'voice' ? T('voiceDescPh') : T('descPh'),
+                onChange: (v) => setField(it.id, 'desc', v),
+              }),
+              h('div', { className: 'sdp-row-actions' },
+                h(MoveBtns, { first: i === 0, last: i === list.length - 1, onUp: () => move(it.id, -1), onDown: () => move(it.id, 1) }),
+                h(DeleteBtn, { onDelete: () => del(it.id) }),
+              ),
+            ),
+            h(BindAssetRow, { project, kind, entity: it }),
+          ))),
+      );
+    }
+    function BibleStage(props) {
+      const p = props.project;
+      return h('div', null,
+        h(Card, { title: T('bibleWorld'), sub: T('descBible') },
+          h(Field, { label: T('bibleWorld') },
+            h(TextArea, { value: p.bible.worldview, rows: 4, placeholder: T('bibleWorldPh'), onChange: (v) => mutate((x) => { x.bible.worldview = v; }) }),
+          ),
+          h(Field, {
+            label: T('bibleStyle'), hint: T('bibleStyleHint'),
+            side: h('span', { className: 'sdp-count' }, String((p.bible.styleAnchor || '').length) + '/40'),
+          },
+            h(TextInput, {
+              value: p.bible.styleAnchor, maxLength: 40, placeholder: T('bibleStylePh'),
+              onChange: (v) => mutate((x) => { x.bible.styleAnchor = v; }),
+            }),
+          ),
+        ),
+        h(EntityList, { project: p, kind: 'character' }),
+        h(EntityList, { project: p, kind: 'scene' }),
+        h(EntityList, { project: p, kind: 'prop' }),
+        h(EntityList, { project: p, kind: 'voice' }),
+      );
+    }
+    // ============================================================
+    // 项目级：资产库
+    // ============================================================
+    function Modal(props) {
+      // Esc 关窗（资产编辑 / 变体 / 设置 / 导入小说共用）。
+      useEffect(() => {
+        if (typeof window === 'undefined' || !window.addEventListener) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Esc') props.onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, []);
+      return h('div', {
+        className: 'sdp-modal' + (props.wide ? ' sdp-modal-wide' : ''),
+        onClick: (e) => { if (e.target === e.currentTarget) props.onClose(); },
+      },
+        h('div', { className: 'sdp-modal-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': props.title },
+          h('header', { className: 'sdp-modal-head' },
+            h('div', { className: 'sdp-modal-title' }, props.title),
+            h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '6px' } }, props.headActions, h(Btn, { variant: 'ghost', onClick: props.onClose }, T('close'))),
+          ),
+          h('div', { className: 'sdp-modal-body' }, props.children),
+        ),
+      );
+    }
+
+    function safePrompt(prompt, n) {
+      const t = str(prompt);
+      return t.length > n ? t.slice(0, n) + '…' : t;
+    }
+
+    /**
+     * 资产编辑表单：名称 / 类型 / 画幅 / 绑定设定集 / 提示词 / 负面提示词 / 参考图，
+     * 声音卡换成音色、性别、试听文本。
+     * 资产库与变体弹窗点「编辑」都进同一个弹窗（变体卡的那层叠在变体弹窗上），
+     * 卡片本身不再展开。
+     */
+    function AssetEditor(props) {
+      const { project, asset, codes } = props;
+      const isVoice = asset.kind === 'voice';
+      const isVariantCard = isVariantAsset(asset);
+      const variantParent = isVariantCard ? project.assets.find((a) => a.id === asset.parentId) : null;
+      const variantParentName = variantParent ? assetTitle(project, variantParent) : '';
+      const aspect = isVoice ? '' : (asset.aspect || project.brief.aspect || '9:16');
+      const refList = BIBLE_LISTS[asset.kind] ? arr(project.bible[BIBLE_LISTS[asset.kind]]) : [];
+      const busy = S.busy[asset.id] || '';
+      const set = (k, v) => mutate((p) => {
+        const a = p.assets.find((x) => x.id === asset.id);
+        if (!a) return;
+        a[k] = v;
+        if (k === 'kind') a.refId = '';
+      });
+      return h('div', { className: 'sdp-assetedit' },
+        h('div', { className: 'sdp-grid3' },
+          h(Field, { label: T('namePh') },
+            h(TextInput, { value: asset.name, placeholder: T('namePh'), onChange: (v) => set('name', v) }),
+          ),
+          h(Field, { label: T('assetKind') },
+            isVariantCard
+              ? h('div', { className: 'sdp-staticfield', title: T('variantKindLocked') }, T('assetKindVariant'))
+              : h(Select, {
+                value: asset.kind,
+                onChange: (v) => {
+                  if (v === 'storyboard' && hostNeedsRestart()) { toast(T('hostOldBody')); return; }
+                  set('kind', v);
+                },
+                // 成片卡没有编辑入口（0.30.1）：类型里不再提供「成片」，免得把素材卡改成成片后改不回来。
+                options: LIBRARY_KINDS.filter((k) => k !== 'final' || asset.kind === 'final')
+                  .map((k) => ({ value: k, label: T(KIND_META[k].label) })),
+              }),
+          ),
+          h(Field, { label: T('aspect'), hint: isVoice ? '—' : T('aspectHint'), hintAsTitle: true },
+            isVoice
+              ? null
+              : h(Select, {
+                value: aspect, onChange: (v) => set('aspect', v),
+                options: [{ value: '9:16', label: '9:16' }, { value: '16:9', label: '16:9' }, { value: '1:1', label: '1:1' }, { value: '2:3', label: '2:3' }, { value: '3:4', label: '3:4' }, { value: '21:9', label: '21:9' }],
+              }),
+          ),
+        ),
+        isVariantCard
+          ? h('div', { className: 'sdp-hint' }, TF(
+            'variantOf' + variantKindTag(variantParent ? variantParent.kind : ''),
+            { name: variantParentName || '—' },
+          ))
+          : h(Field, { label: T('assetRef') },
+            h(Select, {
+              value: asset.refId || '', onChange: (v) => set('refId', v),
+              options: [{ value: '', label: T('assetUnbound') }].concat(refList.map((x) => ({ value: x.id, label: x.name || x.id }))),
+            }),
+          ),
+        h(Field, {
+          label: isVoice ? T('assetPromptVoice') : T('assetPrompt'),
+          hint: [aspect, KIND_META[asset.kind].usage].filter(Boolean).join(' · '),
+        },
+          h(TextArea, {
+            value: asset.prompt, rows: 8, className: 'sdp-prompt-area',
+            placeholder: isVoice ? T('voiceDescPh') : T('assetPromptPh'),
+            onChange: (v) => set('prompt', v),
+          }),
+        ),
+        isVoice ? null : h(Field, { label: T('assetNegative') },
+          h(TextArea, { value: asset.negative, rows: 3, placeholder: 'lowres, bad anatomy, watermark, text…', onChange: (v) => set('negative', v) }),
+        ),
+        // 参考图只服务生图：声音卡的音色由「提示词 + 性别 + 试听文本」决定，
+        // 需要参考音色就上传音频（主附件），不给声音卡挂参考图。
+        isVoice
+          ? h('div', { className: 'sdp-hint' }, T('assetVoiceNoRefs'))
+          : (() => {
+            const others = project.assets.filter((x) => x.id !== asset.id && x.imageFile);
+            const sel = arr(asset.refIds);
+            const files = arr(asset.refFiles);
+            const full = sel.length + files.length >= 4;
+            const add = full ? null : h('label', { className: 'sdp-refchip is-add', title: T('assetRefsUpload') },
+              h('input', {
+                type: 'file', accept: 'image/*', style: { display: 'none' },
+                onChange: (e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  if (f) uploadRefImage(asset, f);
+                },
+              }),
+              h('span', null, T('assetRefsUpload')),
+            );
+            return h(Field, { label: T('assetRefs'), hint: T('assetRefsHint') },
+              h('div', { className: 'sdp-refpick' },
+                others.map((x) => h('button', {
+                  type: 'button', key: x.id,
+                  className: 'sdp-refchip' + (sel.indexOf(x.id) >= 0 ? ' is-on' : ''),
+                  title: assetTitle(project, x),
+                  onClick: () => {
+                    if (sel.indexOf(x.id) >= 0) { set('refIds', sel.filter((i) => i !== x.id)); return; }
+                    if (full) { toast(T('assetRefsMax')); return; }
+                    set('refIds', sel.concat(x.id));
+                  },
+                },
+                  h('img', { src: fileUrl(project.id, x.imageFile), alt: '', loading: 'lazy' }),
+                  h('span', null, (codes[x.id] || '') + (assetTitle(project, x) ? ' ' + assetTitle(project, x) : '')),
+                )),
+                files.map((f) => h('span', { className: 'sdp-refchip is-file', key: f.file, title: f.name || f.file },
+                  h('img', { src: fileUrl(project.id, f.file), alt: '', loading: 'lazy' }),
+                  h('span', null, f.name || T('assetRefsUploaded')),
+                  h('button', {
+                    type: 'button', className: 'sdp-refx', title: T('assetRefsRemove'),
+                    onClick: () => removeRefFile(asset, f.file),
+                  }, '×'),
+                )),
+                add,
+              ),
+              (!sel.length && !files.length && !others.length) ? h('div', { className: 'sdp-hint' }, T('assetRefsNone')) : null,
+            );
+          })(),
+        asset.kind === 'voice' ? h('div', { className: 'sdp-fieldrow' },
+          h(Field, { label: T('assetGender') },
+            h(Select, {
+              value: asset.gender || '', onChange: (v) => set('gender', v),
+              options: [
+                { value: '', label: T('assetGenderUnset') },
+                { value: 'male', label: T('genderMale') },
+                { value: 'female', label: T('genderFemale') },
+                { value: 'neutral', label: T('genderNeutral') },
+              ],
+            }),
+          ),
+          h(Field, { label: T('assetVoice'), hint: T('assetVoicePresetHint') },
+            h(TextInput, { value: asset.voice, placeholder: T('assetVoicePh'), onChange: (v) => set('voice', v) }),
+          ),
+          h(Field, { label: T('assetTTSLabel'), hint: T('assetVoiceTTSHint') },
+            h(TextInput, { value: asset.ttsText, placeholder: T('assetTTSPh'), onChange: (v) => set('ttsText', v) }),
+          ),
+        ) : null,
+        busy ? h('div', { className: 'sdp-hint' }, h(Spinner, { label: busy === 'gen' ? T('assetGenerating') : busy === 'fill' ? T('assetFilling') : busy === 'tts' ? T('assetTTSing') : T('assetUploading') })) : null,
+      );
+    }
+
+    function AssetCard(props) {
+      const { project, asset } = props;
+      const codes = props.codes;
+      const expanded = S.assetOpen === asset.id;
+      const busy = S.busy[asset.id] || '';
+      const fileRef = useRef(null);
+      const code = codes[asset.id] || '';
+      // 声音卡不是图片，不套立项画幅，也不需要参考图（refIds / refFiles 只服务生图）。
+      const isVoice = asset.kind === 'voice';
+      const isFinal = asset.kind === 'final';
+      // 变体卡：属于某张场景 / 道具 / 角色卡的变体素材，不出现在资产库主列表。
+      const isVariantCard = isVariantAsset(asset);
+      const variantCount = (!isVariantCard && VARIANT_PARENT_KINDS.indexOf(asset.kind) >= 0)
+        ? cardVariants(project, asset.id).length : 0;
+      const aspect = isVoice ? '' : (asset.aspect || project.brief.aspect || '9:16');
+      const thumbStyle = aspect ? { aspectRatio: String(aspect).replace(':', ' / ') } : undefined;
+      const refCount = isVoice ? 0 : arr(asset.refIds).length + arr(asset.refFiles).length;
+      const image = fileUrl(project.id, asset.imageFile);
+      const audio = fileUrl(project.id, asset.audioFile);
+      const video = fileUrl(project.id, asset.videoFile);
+      const hasMedia = isVoice ? !!asset.audioFile : (isFinal ? !!asset.videoFile : !!asset.imageFile);
+      const set = (k, v) => mutate((p) => {
+        const a = p.assets.find((x) => x.id === asset.id);
+        if (!a) return;
+        a[k] = v;
+        if (k === 'kind') a.refId = '';
+      });
+      const accept = isVoice ? 'audio/*' : 'image/*';
+      // 素材时间戳（生成/上传的可见证据）。2026-11-24：它和操作按钮并成一行。
+      const stamp = [
+        image && asset.imageAt ? TF('assetStampImage', { t: clock(asset.imageAt) }) : '',
+        audio && asset.audioAt ? TF('assetStampAudio', { t: clock(asset.audioAt) }) : '',
+      ].filter(Boolean).join(' · ');
+      return h('article', { className: 'sdp-acard' },
+        // 删除只在悬停 / 键盘聚焦卡片时出现在右上角；平时不占视觉（见 CSS 的 .sdp-acard-del）。
+        h('div', { className: 'sdp-acard-del' }, h(DeleteBtn, {
+          title: variantCount ? TF('deleteWithVariants', { n: variantCount }) : undefined,
+          onDelete: () => deleteAsset(asset),
+        })),
+        h('div', {
+          className: 'sdp-acard-thumb',
+          style: thumbStyle,
+          title: image ? T('viewLarge') : '',
+          onClick: () => {
+            // 成片卡没有编辑入口：点卡片 / 缩略图都不弹窗口，视频用自己的播放器操作。
+            if (isFinal) return;
+            if (image) { openLightbox(image, assetTitle(project, asset)); return; }
+            // 没图的空卡：点缩略图也直接进编辑窗口。
+            S.assetOpen = asset.id;
+            emit();
+          },
+        },
+          isFinal && video
+            ? h('video', { className: 'sdp-acard-video', src: video, controls: true, preload: 'metadata', muted: true })
+            : image ? h('img', { src: image, alt: assetTitle(project, asset), loading: 'lazy', style: { objectFit: 'contain' } })
+              : h('div', { className: 'sdp-thumb-code' }, code || '＋'),
+          h('span', { className: 'sdp-thumb-kind' }, T(KIND_META[asset.kind].label)),
+          h('span', { className: 'sdp-thumb-ratio' }, aspect || '—'),
+          refCount ? h('span', { className: 'sdp-thumb-refs', title: T('assetRefs') }, '◧ ' + refCount) : null,
+          asset.source ? h('span', { className: 'sdp-thumb-source', title: asset.source.projectName }, '⧉ ' + (asset.source.projectName || '')) : null,
+        ),
+        h('div', { className: 'sdp-acard-body' },
+          h('div', { className: 'sdp-acard-head' },
+            h('span', { className: 'sdp-code' }, code),
+            h('span', { className: 'sdp-acard-name', title: assetTitle(project, asset) }, assetTitle(project, asset)),
+            asset.kind === 'voice' && asset.gender
+              ? h('span', { className: 'sdp-badge' }, T('gender' + asset.gender.charAt(0).toUpperCase() + asset.gender.slice(1)))
+              : null,
+            h('div', { style: { marginLeft: 'auto' } },
+              // 成片卡的状态是自动的（生成成功即完成），不像素材卡那样需要手动改：
+              // 这一格直接放下载按钮，点一下就把这段视频存下来（0.30.2）。
+              isFinal
+                ? (video ? h('div', { className: 'sdp-acard-tools' }, h(CardTool, {
+                  icon: 'download', title: T('dockDownload'), href: video, download: 'final-' + asset.id + '.mp4',
+                })) : null)
+                : h(StatusSelect, { value: asset.status, onChange: (v) => set('status', v) }),
+            ),
+          ),
+          // 成片卡不是素材：没有提示词，也不需要有；不渲染「先写提示词」与编辑 / 下载这一行（0.30.1）。
+          isFinal ? null : h('div', { className: 'sdp-acard-prompt' }, asset.prompt || h('span', { style: { color: 'var(--sdp-warn)' } }, T('assetNoPrompt'))),
+          audio ? h('audio', { className: 'sdp-acard-audio', controls: true, src: audio, preload: 'none' }) : null,
+          // 一行收尾：左边时间戳、右边图标操作（编辑 / 生成 / 补提示词 / 替换），删除在卡片右上角。
+          isFinal ? null : h('div', { className: 'sdp-acard-meta' },
+            stamp ? h('span', { className: 'sdp-media-meta' }, stamp) : null,
+            h('div', { className: 'sdp-acard-tools' },
+              h(CardTool, {
+                icon: 'pen', on: expanded, title: T('assetEdit'),
+                onClick: () => { S.assetOpen = asset.id; emit(); },
+              }),
+              isVoice
+                ? h(CardTool, {
+                  icon: 'mic', title: hasMedia ? T('assetTTSAgain') : T('assetTTS'),
+                  busy: busy === 'tts', disabled: !!busy, onClick: () => ttsAsset(asset),
+                })
+                : h(CardTool, {
+                  icon: 'refresh', title: hasMedia ? T('assetRegenerate') : T('assetGenerate'),
+                  busy: busy === 'gen', disabled: !!busy, onClick: () => generateAsset(asset),
+                }),
+              h(CardTool, {
+                icon: 'sparkles', title: T('assetFill'),
+                busy: busy === 'fill', disabled: !!busy, onClick: () => fillAsset(asset),
+              }),
+              h(CardTool, {
+                icon: isVoice ? (asset.audioFile ? 'wave' : 'upload') : (asset.imageFile ? 'image' : 'upload'),
+                title: isVoice
+                  ? (asset.audioFile ? T('assetReplaceAudio') : T('assetUploadAudio'))
+                  : (asset.imageFile ? T('assetReplace') : T('assetUpload')),
+                busy: busy === 'upload', disabled: !!busy,
+                onClick: () => { if (fileRef.current) fileRef.current.click(); },
+              }),
+              // 场景卡的「角度素材」、道具卡的「角度 / 状态」：点开是变体卡片列表（变体卡自己不显示这个按钮）。
+              (!isVariantCard && VARIANT_PARENT_KINDS.indexOf(asset.kind) >= 0)
+                ? h(CardTool, {
+                  icon: 'layers', extraClass: 'sdp-variantbtn',
+                  title: TF('variantsOpen' + variantKindTag(asset.kind), { n: variantCount }),
+                  onClick: () => openVariantModal(asset),
+                })
+                : null,
+            ),
+            h('input', {
+              ref: fileRef, type: 'file', accept, style: { display: 'none' },
+              onChange: (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) uploadAsset(asset, f); },
+            }),
+          ),
+        ),
+      );
+    }
+
+    /**
+     * 卡片右上角的「编辑」窗口：点铅笔直接弹出，不用再把卡片撑开。
+     * 资产库里的卡与变体弹窗里的卡共用这一个窗口；从变体弹窗打开时叠在它上面（`stacked`），
+     * 关掉回到变体弹窗。其它弹窗（设置 / 导入小说…）开着时不弹。
+     */
+    function AssetEditorModal() {
+      const p = S.project;
+      const asset = (p && S.assetOpen) ? arr(p.assets).find((a) => a.id === S.assetOpen) : null;
+      if (!asset) return null;
+      // 变体卡只从它自己的变体弹窗里打开：那层列表先让位给编辑窗口，关掉再回来。
+      const variant = isVariantAsset(asset);
+      const variantContext = S.modal === 'variants' && variant && asset.parentId === S.variantFor;
+      if (variant ? !variantContext : !!S.modal) return null;
+      const codes = assetCodeMap(p.assets);
+      const close = () => { S.assetOpen = ''; emit(); };
+      const setStatus = (v) => mutate((proj) => {
+        const a = proj.assets.find((x) => x.id === asset.id);
+        if (a) a.status = v;
+      });
+      const label = (codes[asset.id] ? codes[asset.id] + ' ' : '') + assetTitle(p, asset);
+      const isVoice = asset.kind === 'voice';
+      const image = isVoice ? '' : fileUrl(p.id, asset.imageFile);
+      const audio = fileUrl(p.id, asset.audioFile);
+      const video = fileUrl(p.id, asset.videoFile);
+      const aspect = isVoice ? '' : (asset.aspect || p.brief.aspect || '9:16');
+      return h(Modal, {
+        title: TF('assetEditTitle', { name: label }),
+        wide: true,
+        onClose: close,
+        headActions: h(StatusSelect, { value: asset.status, onChange: setStatus }),
+      },
+        h('div', { className: 'sdp-hint', style: { marginBottom: '14px' } }, T('assetEditHint')),
+        // 左边留一张预览：改提示词时不用关窗就能看到这张卡现在的图 / 听到声音。
+        h('div', { className: 'sdp-assetdlg' },
+          h('div', { className: 'sdp-assetdlg-side' },
+            image
+              ? h('button', {
+                type: 'button', className: 'sdp-assetdlg-thumb', title: T('viewLarge'),
+                style: aspect ? { aspectRatio: String(aspect).replace(':', ' / ') } : undefined,
+                onClick: () => openLightbox(image, label),
+              }, h('img', { src: image, alt: label, loading: 'lazy' }))
+              : (video
+                ? h('video', { className: 'sdp-assetdlg-video', src: video, controls: true, muted: true, preload: 'metadata' })
+                : h('div', { className: 'sdp-assetdlg-thumb is-empty' }, codes[asset.id] || '＋')),
+            audio ? h('audio', { className: 'sdp-assetdlg-audio', controls: true, preload: 'none', src: audio }) : null,
+          ),
+          h('div', { className: 'sdp-assetdlg-main' }, h(AssetEditor, { project: p, asset, codes })),
+        ),
+      );
+    }
+
+    function AssetPickerModal() {
+      const other = S.projects.filter((p) => p.id !== S.project.id);
+      useEffect(() => {
+        if (!other.length) return;
+        if (!S.pickProjectId || !other.some((p) => p.id === S.pickProjectId)) loadPickProject(other[0].id);
+        else if (!S.pickProject) loadPickProject(S.pickProjectId);
+      }, []);
+      return h(Modal, {
+        title: T('assetPickTitle'), wide: true, onClose: () => { S.modal = null; S.pickProject = null; emit(); },
+      },
+        h('div', { className: 'sdp-hint', style: { marginBottom: '10px' } }, T('assetPickHint')),
+        other.length === 0
+          ? h(Empty, { title: T('assetPickTitle'), hint: T('assetPickEmpty') })
+          : h('div', null,
+            h(Field, { label: T('assetPickSource') },
+              h(Select, {
+                value: S.pickProjectId, onChange: (v) => loadPickProject(v),
+                options: other.map((p) => ({ value: p.id, label: p.name })),
+              }),
+            ),
+            S.pickBusy ? h(Spinner, { label: T('loading') }) : null,
+            S.pickProject ? h('div', { className: 'sdp-pick-grid' }, topAssets(S.pickProject).map((a) => h('div', {
+              key: a.id, className: 'sdp-pickcard', title: a.prompt || '',
+            },
+              h('div', { className: 'sdp-pickthumb' },
+                a.imageFile ? h('img', { src: fileUrl(S.pickProject.id, a.imageFile), alt: a.name || '', loading: 'lazy' })
+                  : h('span', { className: 'sdp-thumb-code', style: { fontSize: '16px' } }, T(KIND_META[a.kind] ? KIND_META[a.kind].label : 'assetKindOther')),
+              ),
+              h('div', { className: 'sdp-pickmeta' },
+                h('b', null, assetTitle(S.pickProject, a)),
+                h('span', null, safePrompt(a.prompt, 48) || '—'),
+                h(Btn, {
+                  tiny: true, variant: 'primary',
+                  onClick: async () => { await importAsset(S.pickProject.id, a.id); },
+                }, T('assetPickImport')),
+              ),
+            ))) : null,
+            S.pickProject && !topAssets(S.pickProject).length ? h(Empty, { title: T('assetPickEmpty'), hint: '' }) : null,
+          ),
+      );
+    }
+
+    /** 批量生成进度条（资产库与角度弹窗共用）。 */
+    function BatchBar() {
+      if (!S.batch.running) return null;
+      return h('div', { className: 'sdp-batchbar' },
+        h(Spinner, { label: TF('genAllRunning', { done: S.batch.done, total: S.batch.total }) }),
+        h('span', { className: 'sdp-media-meta' }, TF('genAllCurrent', { name: S.batch.current || '—' })),
+        h(Btn, { tiny: true, onClick: () => { S.batch.stop = true; emit(); } }, T('genAllStop')),
+      );
+    }
+
+    /**
+     * 主卡（场景 / 道具 / 角色）的变体素材：同一场景的不同机位（反打、俯视、越肩…），
+     * 同一道具的不同角度 / 状态（合上、打开、满、空、细节特写…），
+     * 或同一角色的不同表情 / 服装 / 角度（喜怒哀乐、正 / 侧 / 背、戏服…）。
+     * 布局与功能跟资产库的卡片一致（生成 / 补提示词 / 替换 / 编辑 / 删除），
+     * 但变体卡只活在这个弹窗里，不进资产库主列表。
+     */
+    function VariantModal() {
+      const p = S.project;
+      const parent = p ? p.assets.find((a) => a.id === S.variantFor) : null;
+      useEffect(() => {
+        // 主卡被删掉时，弹窗跟着关，不要留一层空遮罩。
+        if (!parent) { S.modal = null; S.variantFor = ''; emit(); }
+      }, [!!parent]);
+      if (!p || !parent) return null;
+      const tag = variantKindTag(parent.kind);
+      const variants = cardVariants(p, parent.id);
+      // 正在编辑其中一张变体卡：列表先收起来（编辑窗口是单独一层），关掉后自然回到这里。
+      if (S.assetOpen && variants.some((v) => v.id === S.assetOpen)) return null;
+      const codes = assetCodeMap(p.assets);
+      const name = assetTitle(p, parent);
+      const plan = assetBatchPlan(variants, false, VARIANT_KINDS);
+      const forcePlan = assetBatchPlan(variants, true, VARIANT_KINDS);
+      const close = () => { S.modal = null; S.variantFor = ''; S.assetOpen = ''; emit(); };
+      return h(Modal, {
+        title: TF('variantsTitle' + tag, { name }),
+        wide: true,
+        onClose: close,
+        headActions: h(Btn, { variant: 'primary', onClick: () => addVariantCard(parent) }, '+ ' + T('variantsNew')),
+      },
+        h('div', { className: 'sdp-hint' }, T('variantsHint' + tag)),
+        h('div', { className: 'sdp-variantbar' },
+          h('span', { className: 'sdp-count' }, TF('variantsCount', { n: variants.length })),
+          h('div', { className: 'sdp-variantbar-actions' },
+            h(Btn, {
+              tiny: true, disabled: S.batch.running || !plan.pending,
+              onClick: () => generateAllAssets(false, variants, VARIANT_KINDS),
+            }, TF('genAllN', { n: plan.pending })),
+            h(ArmBtn, {
+              tiny: true, disabled: S.batch.running || !forcePlan.pending,
+              onClick: () => generateAllAssets(true, variants, VARIANT_KINDS),
+              confirm: T('regenAllConfirm'), confirmShort: '✓',
+            }, T('regenAll')),
+          ),
+        ),
+        h(BatchBar),
+        variants.length === 0
+          ? h(Empty, { title: T('variantsNew'), hint: T('variantsEmpty' + tag) })
+          : h('div', { className: 'sdp-asset-grid' }, variants.map((a) => h(AssetCard, { key: a.id, project: p, asset: a, codes }))),
+        h('div', { className: 'sdp-hint', style: { marginTop: '12px' } }, T('variantsDeleteHint')),
+      );
+    }
+
+    function AssetsStage(props) {
+      const p = props.project;
+      const codes = assetCodeMap(p.assets);
+      // 主列表只放「卡」：变体素材（场景角度 / 道具角度与状态）挂在主卡里，不进资产库，也不占筛选计数与批量生成。
+      const cards = topAssets(p);
+      // 成片卡（kind='final'）是分镜视频的镜像，不是可复用素材：「全部」只列素材卡，
+      // 成片仍然留在自己的「成片」分组里（能播放 / 下载 / 删），不计入「全部」与左栏「资产库」的数字。
+      const libCards = libraryAssets(p);
+      const finalCount = cards.length - libCards.length;
+      const missing = assetMissing(p).length;
+      const query = S.assetSearch.trim().toLowerCase();
+      const pool = S.assetFilter === 'all' ? libCards : cards;
+      const list = pool.filter((a) => {
+        if (S.assetFilter !== 'all' && a.kind !== S.assetFilter) return false;
+        if (!query) return true;
+        return (assetTitle(p, a) + ' ' + a.prompt + ' ' + a.name).toLowerCase().includes(query);
+      });
+      const counts = LIBRARY_KINDS.reduce((m, k) => { m[k] = cards.filter((a) => a.kind === k).length; return m; }, {});
+      const batchPlan = assetBatchPlan(cards, false);
+      const batchForce = assetBatchPlan(cards, true);
+      const nonBatch = cards.filter((a) => BATCH_ASSET_KINDS.indexOf(a.kind) < 0).length;
+      const addAsset = () => {
+        const kind = S.assetFilter === 'all' ? 'character' : S.assetFilter;
+        if (kind === 'storyboard' && hostNeedsRestart()) { toast(T('hostOldBody')); return; }
+        const id = uid('as');
+        mutate((proj) => {
+          proj.assets.unshift({
+            id, kind, name: '', aspect: proj.brief.aspect, refId: '', prompt: '', negative: '', status: 'todo', origin: 'manual',
+            imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: '', ttsText: '', source: null,
+            createdAt: Date.now(), updatedAt: Date.now(),
+          });
+        });
+        S.assetOpen = id;
+        emit();
+      };
+      const syncMissing = () => {
+        let added = 0;
+        mutate((proj) => { added = syncAssetsLocal(proj); });
+        toast(added ? '+ ' + added : T('assetsCovered'));
+      };
+      const openPicker = () => {
+        const other = S.projects.filter((x) => x.id !== p.id);
+        if (!other.length) { toast(T('assetPickEmpty')); return; }
+        S.modal = 'assetPick';
+        S.pickProjectId = other[0].id;
+        S.pickProject = null;
+        emit();
+      };
+      return h('div', null,
+        h(Card, {
+          title: T('stageAssets'),
+          sub: (missing ? TF('assetsNeeded', { n: missing }) : T('assetsCovered')) + ' · ' + TF('assetsCount', { n: libCards.length }),
+          actions: h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
+            h(Btn, {
+              tiny: true, variant: 'primary', onClick: addAsset,
+              disabled: S.assetFilter === 'final',
+              title: S.assetFilter === 'final' ? T('assetsFinalNoNew') : undefined,
+            }, '+ ' + T('assetsNew')),
+            h(Btn, { tiny: true, onClick: syncMissing, disabled: !missing }, T('assetsSync')),
+            h(Btn, {
+              tiny: true,
+              onClick: () => {
+                mutate((proj) => { proj.assets.forEach((a) => { a.aspect = proj.brief.aspect; }); });
+                toast(T('syncAspect'));
+              },
+            }, T('syncAspect')),
+            h(Btn, { tiny: true, onClick: openPicker }, T('assetsImport')),
+            h(Btn, {
+              tiny: true, onClick: () => generateAllAssets(false),
+              disabled: S.batch.running || !batchPlan.pending,
+            }, TF('genAllN', { n: batchPlan.pending })),
+            h(ArmBtn, {
+              tiny: true, onClick: () => generateAllAssets(true),
+              disabled: S.batch.running || !batchForce.pending,
+              confirm: T('regenAllConfirm'), confirmShort: '✓',
+            }, T('regenAll')),
+          ),
+        },
+          h(BatchBar),
+          (nonBatch ? h('div', { className: 'sdp-hint' }, T('genAllKindHint')) : null),
+          (batchPlan.blocked ? h('div', { className: 'sdp-hint' }, TF('genAllNoPrompt', { n: batchPlan.blocked })) : null),
+          h('div', { className: 'sdp-toolbar' },
+            h('div', { className: 'sdp-filters' },
+              h('button', {
+                type: 'button', className: 'sdp-filter' + (S.assetFilter === 'all' ? ' is-on' : ''),
+                onClick: () => { S.assetFilter = 'all'; emit(); },
+              }, T('assetsFilterAll') + ' ' + libCards.length),
+              LIBRARY_KINDS.map((k) => h('button', {
+                key: k, type: 'button', className: 'sdp-filter' + (S.assetFilter === k ? ' is-on' : ''),
+                title: k === 'final' ? T('assetsFinalHint') : undefined,
+                onClick: () => { S.assetFilter = k; emit(); },
+              }, T(KIND_META[k].label) + ' ' + counts[k])),
+            ),
+            h('input', {
+              className: 'sdp-search', value: S.assetSearch, placeholder: T('assetsSearch'),
+              onChange: (e) => { S.assetSearch = e.target.value; emit(); },
+            }),
+          ),
+          (S.assetFilter === 'all' ? libCards.length === 0 : cards.length === 0)
+            ? h(Empty, {
+              title: T('assetsNew'),
+              hint: (S.assetFilter === 'all' && finalCount) ? T('assetsOnlyFinal') : T('assetsEmpty'),
+            })
+            : (list.length === 0
+              ? h(Empty, { title: T('assetsFilterAll'), hint: T('assetsSearch') })
+              : h('div', { className: 'sdp-asset-grid' }, list.map((a) => h(AssetCard, { key: a.id, project: p, asset: a, codes })))),
+        ),
+        h('div', { className: 'sdp-footnote' }, T('descAssets')),
+      );
+    }
+    // ============================================================
+    // 集级：分场剧本
+    // ============================================================
+    function ChapterBar(props) {
+      const { project, ep } = props;
+      const [openText, setOpenText] = useState(false);
+      const chapter = chapterOf(project, ep);
+      const chapters = project.novel ? project.novel.chapters : [];
+      const loadChapter = (idx) => {
+        const ch = chapters.find((c) => c.index === Number(idx));
+        if (!ch) return;
+        mutate((p) => {
+          const e = p.episodes.find((x) => x.id === ep.id);
+          if (!e) return;
+          e.chapterIndex = ch.index;
+          e.title = e.title || ch.title;
+          if (!e.script.scenes.length) {
+            e.script.scenes = [{ id: uid('sc'), heading: ch.title, body: ch.text, no: 1 }];
+          }
+        });
+        toast(T('chapterLoaded'));
+      };
+      const split = () => {
+        if (!chapter) return;
+        const paras = str(chapter.text).split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
+        const list = paras.length > 1 ? paras : [str(chapter.text).trim()];
+        mutate((p) => {
+          const e = p.episodes.find((x) => x.id === ep.id);
+          if (!e) return;
+          e.script.scenes = list.map((body, i) => ({
+            id: uid('sc'),
+            heading: chapter.title + (i ? ' · ' + (i + 1) : ''),
+            body, no: i + 1,
+          }));
+        });
+        toast(T('splitScenes') + ' · ' + list.length);
+      };
+      if (!chapter) {
+        return h('div', { className: 'sdp-epbar' },
+          h('span', null, T('noChapter') + ' · ' + T('chapterPickHint')),
+          h('div', { className: 'sdp-epbar-actions' },
+            chapters.length
+              ? h(Select, {
+                value: '', onChange: (v) => { if (v) loadChapter(v); },
+                options: [{ value: '', label: T('pickChapter') }].concat(chapters.map((c) => ({ value: String(c.index), label: '第' + c.index + '章 ' + c.title }))),
+              })
+              : h(Btn, { tiny: true, onClick: () => { S.modal = 'novel'; emit(); } }, T('novel')),
+          ),
+        );
+      }
+      return h('div', { className: 'sdp-epbar' },
+        h('span', { className: 'sdp-chapterpill' }, TF('episodeChapter', { n: ep.chapterIndex }) + ' ' + chapter.title),
+        h('span', null, String(chapter.text.length) + ' ' + T('chars')),
+        h('div', { className: 'sdp-epbar-actions' },
+          h(Btn, { tiny: true, onClick: () => setOpenText(!openText) }, openText ? T('hideChapter') : T('viewChapter')),
+          h(ArmBtn, {
+            tiny: true, onClick: split, title: T('splitScenes'), confirm: T('splitConfirm'), confirmShort: '✓ ' + T('splitScenes'),
+          }, T('splitScenes')),
+        ),
+        openText ? h('div', { className: 'sdp-chaptertext' }, chapter.text) : null,
+      );
+    }
+
+    function ScriptStage(props) {
+      const { project, ep } = props;
+      const h3Job = arr(S.jobs).find((j) => j.kind === 'h3' && j.status === 'running'
+        && j.projectId === project.id && (!j.episodeId || j.episodeId === ep.id));
+      const h3Ready = !!(S.h3Info && S.h3Info.model && S.h3Info.skill);
+      useEffect(() => {
+        if (S.h3Info) return undefined;
+        let alive = true;
+        api('h3Info').then((r) => {
+          if (!alive) return;
+          S.h3Info = r;
+          emit();
+        }).catch((e) => {
+          if (!alive) return;
+          S.h3Info = { model: false, skill: false, error: String((e && e.message) || e) };
+          emit();
+        });
+        return () => { alive = false; };
+      }, []);
+      const startH3 = async () => {
+        try {
+          await runJob('h3Generate', { projectId: project.id, episodeId: ep.id });
+          toast(T('h3StartedOne'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const add = () => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (e) e.script.scenes.push({ id: uid('sc'), heading: '', body: '', no: e.script.scenes.length + 1 });
+      });
+      const setBody = (id, v) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        const s = e && e.script.scenes.find((y) => y.id === id);
+        if (s) s.body = v;
+      });
+      const setHeading = (id, v) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        const s = e && e.script.scenes.find((y) => y.id === id);
+        if (s) s.heading = v;
+      });
+      const del = (id) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (!e) return;
+        e.script.scenes = e.script.scenes.filter((y) => y.id !== id);
+        e.shots.forEach((s) => { if (s.sceneId === id) s.sceneId = ''; });
+      });
+      const move = (id, dir) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        const i = e ? e.script.scenes.findIndex((y) => y.id === id) : -1;
+        if (i >= 0) moveIn(e.script.scenes, i, dir);
+      });
+      return h('div', null,
+        h3Job ? h('div', { className: 'sdp-warnbox' }, TF('h3JobRunning', {
+          p: Math.round(num(h3Job.progress, 0) * 100), msg: h3Job.message || '',
+        })) : null,
+        h(ChapterBar, { project, ep }),
+        h(Card, {
+          title: T('stageScript'), sub: T('scriptHint'),
+          actions: h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+            h3Ready ? h(ArmBtn, {
+              tiny: true, disabled: !!h3Job, onClick: startH3,
+              title: T('h3EpisodeBtn'), confirm: T('h3EpisodeConfirm'), confirmShort: '✓ ' + T('h3EpisodeBtn'),
+            }, T('h3EpisodeBtn')) : null,
+            h(Btn, { tiny: true, onClick: add }, '+ ' + T('scriptAddScene')),
+          ),
+        },
+          ep.script.scenes.length === 0
+            ? h(Empty, { title: T('scriptAddScene'), hint: T('scriptEmpty') })
+            : h('div', { className: 'sdp-scenes' }, ep.script.scenes.map((s, i) => h('div', { className: 'sdp-scene', key: s.id },
+              h('div', { className: 'sdp-scene-head' },
+                h('span', { className: 'sdp-scene-no' }, T('scriptScene') + ' ' + String(i + 1).padStart(2, '0')),
+                h(TextInput, { value: s.heading, placeholder: T('scriptHeadingPh'), onChange: (v) => setHeading(s.id, v) }),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '2px' } },
+                  h(MoveBtns, { first: i === 0, last: i === ep.script.scenes.length - 1, onUp: () => move(s.id, -1), onDown: () => move(s.id, 1) }),
+                  h(DeleteBtn, { onDelete: () => del(s.id) }),
+                ),
+              ),
+              h(TextArea, { value: s.body, rows: 4, placeholder: T('scriptBodyPh'), onChange: (v) => setBody(s.id, v) }),
+              h('div', { className: 'sdp-scene-foot' },
+                h('span', null, String(str(s.body).replace(/\s+/g, '').length) + ' ' + T('chars')),
+                h('span', null, TF('scriptEstimate', { s: estimateSeconds(s.body) })),
+              ),
+            ))),
+        ),
+      );
+    }
+
+    // ============================================================
+    // 集级：分镜段（段参数 + 参考提示词 + 参考图 / 参考音色）
+    // ============================================================
+    /**
+     * 分镜段「参考图」的变体选择浮层（0.26.0）：带变体的主卡（场景 / 道具 / 角色）点开后，
+     * 选「主体本身」或它的一张变体卡；同一个主体在参考图里只占一格，换图不挪位置。
+     * 浮层贴着 chip 用 fixed 定位，点外面 / Esc / 「完成」关闭，不挡分镜页其它区域。
+     */
+    function RefVariantPicker(props) {
+      const { project, parent, refIds, rect, onChoose, onClose, onManage } = props;
+      const boxRef = useRef(null);
+      const variants = cardVariants(project, parent.id);
+      useEffect(() => {
+        // fixed 的参照不一定是视口（浮层落在带 filter / transform 的容器里会整体偏移）：
+        // 量一次「实际位置 - 写的 left/top」，把偏移减掉，再按真实高度决定贴上还是翻下。
+        const el = boxRef.current;
+        if (!el || !rect) return;
+        const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024;
+        const vh = (typeof window !== 'undefined' && window.innerHeight) || 768;
+        const box = el.getBoundingClientRect();
+        const w = box.width || 340;
+        const h = box.height || 0;
+        const offX = box.left - (parseFloat(el.style.left) || 0);
+        const offY = box.top - (parseFloat(el.style.top) || 0);
+        const left = Math.max(12, Math.min(rect.left, vw - w - 12));
+        let top = rect.bottom + 8;
+        if (top + h > vh - 12 && rect.top - h - 8 >= 12) top = rect.top - h - 8;
+        top = Math.max(12, Math.min(top, Math.max(12, vh - h - 12)));
+        el.style.left = Math.round(left - offX) + 'px';
+        el.style.top = Math.round(top - offY) + 'px';
+      }, [parent.id, variants.length]);
+      useEffect(() => {
+        const onDown = (e) => {
+          const t = e.target;
+          // 点浮层本身或某个 chip（换一个主体）都不关，chip 自己会把浮层切过去 / 关掉。
+          if (t && t.closest && (t.closest('.sdp-refpop') || t.closest('.sdp-refchip'))) return;
+          onClose();
+        };
+        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+        document.addEventListener('pointerdown', onDown, true);
+        document.addEventListener('keydown', onKey);
+        return () => {
+          document.removeEventListener('pointerdown', onDown, true);
+          document.removeEventListener('keydown', onKey);
+        };
+      }, [parent.id]);
+      const codes = assetCodeMap(project.assets);
+      const selectedId = refIds.indexOf(parent.id) >= 0 ? parent.id
+        : ((variants.find((v) => refIds.indexOf(v.id) >= 0) || {}).id || '');
+      const row = (asset, note) => {
+        const on = selectedId === asset.id;
+        const src = asset.imageUrl || fileUrl(project.id, asset.imageFile);
+        const meta = [codes[asset.id] || '', note, src ? '' : T('shotsRefNoImage')].filter(Boolean).join(' · ');
+        return h('button', {
+          key: asset.id, type: 'button', role: 'option', 'aria-selected': on,
+          className: 'sdp-refrow' + (on ? ' is-on' : ''),
+          title: refAssetLabel(project, asset),
+          onClick: () => onChoose(on ? '' : asset.id),
+        },
+          h('span', { className: 'sdp-refrow-thumb' }, src ? h('img', { src, alt: '', loading: 'lazy' }) : '＋'),
+          h('span', { className: 'sdp-refrow-main' },
+            h('span', { className: 'sdp-refrow-name' }, refAssetLabel(project, asset) || T('assetKindOther')),
+            meta ? h('span', { className: 'sdp-refrow-meta' }, meta) : null,
+          ),
+          h('span', { className: 'sdp-refrow-check', 'aria-hidden': 'true' }, on ? '✓' : ''),
+        );
+      };
+      const name = assetTitle(project, parent);
+      return h('div', {
+        className: 'sdp-refpop', role: 'dialog', ref: boxRef,
+        'aria-label': TF('shotsRefVariantPick', { name }),
+        style: refPickStyle(rect),
+      },
+        h('div', { className: 'sdp-refpop-head' },
+          h('div', { className: 'sdp-refpop-title' }, TF('shotsRefVariantPick', { name })),
+          h('div', { className: 'sdp-refpop-sub' }, T('shotsRefVariantSub')),
+        ),
+        h('div', { className: 'sdp-refpop-list' },
+          row(parent, T('shotsRefVariantMain')),
+          variants.map((v) => row(v, '')),
+          variants.length ? null : h('div', { className: 'sdp-refpop-empty' },
+            h('b', null, T('shotsRefVariantEmpty')),
+            h('div', null, T('shotsRefVariantEmptyHint')),
+          ),
+        ),
+        h('div', { className: 'sdp-refpop-foot' },
+          h(Btn, { tiny: true, onClick: onManage }, T('shotsRefVariantManage')),
+          h(Btn, { tiny: true, onClick: onClose }, T('shotsRefVariantDone')),
+        ),
+      );
+    }
+
+    function ShotCard(props) {
+      const { project, ep, shot, index, total } = props;
+      // 主区只渲染选中的这一段；切换段时按 key 重新挂载。
+      const [translated, setTranslated] = useState('');
+      const [translatedFor, setTranslatedFor] = useState('');
+      const [transTarget, setTransTarget] = useState('en');
+      const [translatedTarget, setTranslatedTarget] = useState('en');
+      const [translating, setTranslating] = useState(false);
+      // 切到别的段 / 关掉面板时把参考图浮层收掉，不要留在下一次切回来时又自己弹出来。
+      useEffect(() => () => {
+        if (S.refPick && S.refPick.shotId === shot.id) S.refPick = { shotId: '', parentId: '', rect: null };
+      }, [shot.id]);
+      const voiceIds = shotVoiceIds(shot);
+      // 已选但还没图的参考主体也要显示：H3 生成的段会先把图槽按顺序挂上，
+      // 等资产库出图后才能生成视频（宿主会拦住缺图，避免 <Picture N> 错位）。
+      // 变体卡不单独占一格：它跟主卡合成一个「主体」，点主卡 chip 在浮层里选主体 / 变体。
+      const refIds = shotRefIds(shot);
+      const refCards = project.assets.filter((a) => {
+        if (a.kind === 'voice' || isVariantAsset(a)) return false;
+        if (a.imageFile || a.imageUrl || refIds.indexOf(a.id) >= 0) return true;
+        return cardVariants(project, a.id).some((v) => v.imageFile || v.imageUrl || refIds.indexOf(v.id) >= 0);
+      });
+      const pick = S.refPick && S.refPick.shotId === shot.id ? S.refPick : null;
+      const pickParent = pick ? project.assets.find((a) => a.id === pick.parentId) || null : null;
+      const voiceAssets = project.assets.filter((a) => a.kind === 'voice');
+      // 分镜提示词只有一条正文：videoPrompt。
+      const promptText = shotPromptText(shot);
+      const activeText = promptText;
+      const voiced = /<d>[\s\S]*?<\/d>/i.test(promptText);
+      const stale = !!translated && (translatedFor !== activeText || translatedTarget !== transTarget);
+      const shotIn = (p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        return e ? e.shots.find((y) => y.id === shot.id) || null : null;
+      };
+      const set = (k, v) => mutate((p) => {
+        const s = shotIn(p);
+        if (s) s[k] = v;
+      });
+      const move = (dir) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        const i = e ? e.shots.findIndex((y) => y.id === shot.id) : -1;
+        if (i >= 0) moveIn(e.shots, i, dir);
+      });
+      const del = () => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (!e) return;
+        e.shots = e.shots.filter((y) => y.id !== shot.id);
+        e.clips.forEach((c) => { c.shotIds = arr(c.shotIds).filter((id) => id !== shot.id); });
+      });
+      const toggleRef = (id) => {
+        if (refIds.indexOf(id) >= 0) {
+          const next = refIds.filter((x) => x !== id);
+          mutate((p) => {
+            const s = shotIn(p);
+            if (s) setShotRefs(s, p, next);
+          });
+          return;
+        }
+        if (refIds.length >= MAX_SHOT_REFS) { toast(T('shotsRefFull')); return; }
+        const next = refIds.concat(id);
+        mutate((p) => {
+          const s = shotIn(p);
+          if (s) setShotRefs(s, p, next);
+        });
+      };
+      /** 在浮层里给某个主体选参考图：chosenId 为空即取消；换图保持原来的 <Picture N> 位置。 */
+      const chooseSubjectRef = (card, chosenId) => {
+        const group = refGroup(project, card);
+        const next = nextRefIds(refIds, group.ids, chosenId, MAX_SHOT_REFS);
+        if (!next) { toast(T('shotsRefFull')); return; }
+        mutate((p) => {
+          const s = shotIn(p);
+          if (s) setShotRefs(s, p, next);
+        });
+        S.refPick = { shotId: '', parentId: '', rect: null };
+        emit();
+      };
+      const openRefPick = (card, ev) => {
+        const r = ev.currentTarget.getBoundingClientRect();
+        S.refPick = {
+          shotId: shot.id, parentId: card.id,
+          rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+        };
+        emit();
+      };
+      const closeRefPick = () => {
+        S.refPick = { shotId: '', parentId: '', rect: null };
+        emit();
+      };
+      const toggleVoice = (id) => {
+        if (voiceIds.indexOf(id) >= 0) {
+          const next = voiceIds.filter((x) => x !== id);
+          mutate((p) => {
+            const s = shotIn(p);
+            if (s) setShotVoices(s, next);
+          });
+          return;
+        }
+        const card = project.assets.find((a) => a.id === id);
+        if (!card || !card.audioFile) { toast(T('shotsVoiceNoSample')); return; }
+        if (voiceIds.length >= MAX_SHOT_VOICES) { toast(T('shotsRefVoiceFull')); return; }
+        const next = voiceIds.concat(id);
+        mutate((p) => {
+          const s = shotIn(p);
+          if (s) setShotVoices(s, next);
+        });
+      };
+      const translate = async () => {
+        const text = activeText.trim();
+        if (!text) { toast(T('shotsPromptEmpty')); return; }
+        setTranslating(true);
+        try {
+          const r = await api('translatePrompt', { text, target: transTarget });
+          setTranslated(str(r.text));
+          setTranslatedFor(text);
+          setTranslatedTarget(transTarget);
+        } catch (e) {
+          toast(String((e && e.message) || e));
+        } finally {
+          setTranslating(false);
+        }
+      };
+
+      return h('article', { id: 'sdp-shot-' + shot.id, className: 'sdp-shot' },
+        // 段头不再承担「点标题栏收起 / 展开」：片段始终展开，避免误点把正文收起来（0.28）。
+        h('div', { className: 'sdp-shot-head' },
+          // 左半边：段号 + 标题 + 状态角标（时长 / 比例 / 分辨率已经是右侧的控件，不再重复成文字）。
+          h('div', { className: 'sdp-shot-headmain' },
+            h('span', { className: 'sdp-shot-no' }, '第' + (index + 1) + '段'),
+            h('span', { className: 'sdp-shot-meta' },
+              shot.title ? h('span', { className: 'sdp-shot-title', title: shot.title }, shot.title) : null,
+              shot.videoFile ? h('span', { className: 'sdp-badge is-ok' }, T('videoShort')) : null,
+              voiced ? h('span', { className: 'sdp-badge', title: T('shotVoiceSelf') }, T('shotVoiceSelfShort')) : null,
+              shot.audioFile ? h('span', { className: 'sdp-badge is-ok' }, T('audioShort')) : null,
+              refIds.length ? h('span', { className: 'sdp-badge', title: T('shotsRefImages') }, T('shotsRefImagesShort') + ' ' + refIds.length) : null,
+              voiceIds.length ? h('span', { className: 'sdp-badge', title: T('shotsRefVoice') }, T('shotsRefVoiceShort') + ' ' + voiceIds.length) : null,
+              promptText.trim() ? null : h('span', { style: { color: 'var(--sdp-warn-label)' } }, T('shotsPromptEmpty')),
+            ),
+          ),
+          // 右半边：段参数直接放在段头，跟标题同一行靠右；点控件不往段头冒泡（以后加段头交互也不会误触）。
+          h('div', { className: 'sdp-shot-headtools', onClick: (e) => e.stopPropagation() },
+            h('div', { className: 'sdp-shot-param', title: T('shotsDuration') },
+              h('span', { className: 'sdp-shot-param-label' }, T('shotsDurationShort')),
+              h(TextInput, {
+                type: 'number', min: 1, step: 0.5, value: shot.duration, inputMode: 'decimal',
+                label: T('shotsDuration'),
+                onChange: (v) => set('duration', clamp(num(v, 0), 0, 600)),
+              }),
+            ),
+            h('div', { className: 'sdp-shot-param', title: T('shotsAspectHint') },
+              h('span', { className: 'sdp-shot-param-label' }, T('shotsAspect')),
+              h(Select, {
+                label: T('shotsAspect'),
+                value: shot.aspect || '', onChange: (v) => set('aspect', v),
+                options: [{ value: '', label: TF('shotsAspectFollowShort', { x: project.brief.aspect || '9:16' }) }]
+                  .concat(SHOT_RATIOS.map((x) => ({ value: x, label: x }))),
+              }),
+            ),
+            h('div', { className: 'sdp-shot-param', title: T('shotsResolutionHint') },
+              h('span', { className: 'sdp-shot-param-label' }, T('shotsResolution')),
+              h(Select, {
+                label: T('shotsResolution'),
+                value: String(shotResolution(shot)), onChange: (v) => set('resolution', num(v, SHOT_RESOLUTION_DEFAULT)),
+                options: SHOT_RESOLUTIONS.map((n) => ({ value: String(n), label: n + 'P' })),
+              }),
+            ),
+            h('div', { className: 'sdp-shot-actions' },
+              h(IconBtn, { title: T('up'), disabled: index === 0, onClick: () => move(-1) }, '↑'),
+              h(IconBtn, { title: T('down'), disabled: index === total - 1, onClick: () => move(1) }, '↓'),
+              h(DeleteBtn, { onDelete: del }),
+            ),
+          ),
+        ),
+        h('div', { className: 'sdp-shot-body' },
+          h(Field, { label: T('shotsRefPrompt') },
+            h(TextArea, {
+              value: promptText, rows: 22, placeholder: T('shotsRefPromptPh'),
+              onChange: (v) => mutate((p) => {
+                const s = shotIn(p);
+                if (s) s.videoPrompt = v;
+              }),
+            }),
+            h('div', { className: 'sdp-translate-bar' },
+              h('div', { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '5px' } },
+                h(Btn, {
+                  tiny: true, disabled: !activeText.trim(), onClick: () => copyText(activeText),
+                }, T('copy')),
+                h(Select, {
+                  value: transTarget, onChange: setTransTarget,
+                  options: [
+                    { value: 'en', label: T('shotsToEnglish') },
+                    { value: 'zh', label: T('shotsToChinese') },
+                  ],
+                }),
+                h(Btn, {
+                  tiny: true, variant: 'primary', onClick: translate,
+                  disabled: translating || !activeText.trim(),
+                }, translating ? T('shotsTranslating') : T('shotsTranslate')),
+              ),
+            ),
+            translated ? h('div', { className: 'sdp-translate' + (stale ? ' is-stale' : '') },
+              h('div', { className: 'sdp-translate-head' },
+                h('b', null, T('shotsTranslated')),
+                h('span', null, T('shotsTranslateHint')),
+                stale ? h('span', { className: 'sdp-translate-stale' }, T('shotsTranslateStale')) : null,
+                h('button', {
+                  type: 'button', className: 'sdp-translate-copy',
+                  onClick: () => copyText(translated),
+                }, T('copy')),
+                h('button', {
+                  type: 'button', className: 'sdp-translate-x', title: T('close'),
+                  onClick: () => { setTranslated(''); setTranslatedFor(''); },
+                }, '×'),
+              ),
+              h('div', {
+                className: 'sdp-translate-body',
+                lang: translatedTarget === 'en' ? 'en' : 'zh-CN',
+              }, translated),
+            ) : null,
+          ),
+          h(Field, {
+              label: T('shotsRefImages'),
+              hint: T('shotsRefImagesHint'),
+              side: h('span', { className: 'sdp-asset-count' }, TF('shotsRefCount', { n: refIds.length, max: MAX_SHOT_REFS })),
+            },
+              refCards.length === 0
+                ? h('div', { className: 'sdp-hint' }, T('shotsRefImagesEmpty'))
+                : h('div', { className: 'sdp-refpick is-grid' }, refCards.map((a) => {
+                  const variants = cardVariants(project, a.id);
+                  const chosen = refIds.indexOf(a.id) >= 0 ? a
+                    : (variants.find((v) => refIds.indexOf(v.id) >= 0) || null);
+                  const at = chosen ? refIds.indexOf(chosen.id) : -1;
+                  const src = chosen
+                    ? (chosen.imageUrl || fileUrl(project.id, chosen.imageFile))
+                    : (a.imageUrl || fileUrl(project.id, a.imageFile));
+                  const isVariant = !!(chosen && isVariantAsset(chosen));
+                  const pickOpen = !!(pick && pickParent && pickParent.id === a.id);
+                  const title = [
+                    refAssetLabel(project, chosen || a) || T('assetKindOther'),
+                    // 变体的名字里已经带主体，再补类型只会重复；类型角标给没选变体的卡片看。
+                    isVariant ? '' : T(REF_KIND_LABEL[a.kind] || 'assetKindOther'),
+                    variants.length ? TF('variantsCount', { n: variants.length }) : '',
+                    variants.length ? T('shotsRefVariantOpen') : '',
+                  ].filter(Boolean).join(' · ');
+                  return h('button', {
+                    key: a.id, type: 'button',
+                    className: 'sdp-refchip' + (chosen ? ' is-on' : '')
+                      + (variants.length ? ' has-var' : '') + (isVariant ? ' is-var' : ''),
+                    title,
+                    'aria-haspopup': variants.length ? 'dialog' : undefined,
+                    'aria-expanded': variants.length ? pickOpen : undefined,
+                    onClick: (e) => {
+                      // 没有变体的卡还是点一下选中 / 再点一下取消；有变体的卡点开浮层选主体或变体。
+                      if (!variants.length) { toggleRef(a.id); return; }
+                      if (pickOpen) { closeRefPick(); return; }
+                      openRefPick(a, e);
+                    },
+                  },
+                    src
+                      ? h('img', { src, alt: '', loading: 'lazy' })
+                      : h('span', { className: 'sdp-refchip-ph' }, '＋'),
+                    at >= 0 ? h('span', { className: 'sdp-refchip-no' }, String(at + 1) + ' ·') : null,
+                    // 选了变体的格子不再标类型：名字已经是「主体 · 变体」，再挂「角色 / 场景」只会把名字挤掉。
+                    isVariant ? null
+                      : h('span', { className: 'sdp-refchip-kind' }, T(REF_KIND_LABEL[a.kind] || 'assetKindOther')),
+                    h('span', { className: 'sdp-refchip-name' },
+                      (refAssetLabel(project, chosen || a) || T('assetKindOther'))
+                      + (src ? '' : ' · ' + T('shotsRefNoImage'))),
+                    variants.length
+                      ? h('span', { className: 'sdp-refchip-caret', 'aria-hidden': 'true' }, '▾')
+                      : null,
+                  );
+                })),
+            ),
+          h(Field, {
+            label: T('shotsRefVoice'),
+            hint: T('shotsRefVoiceHint'),
+            side: h('span', { className: 'sdp-asset-count' }, TF('shotsRefVoiceCount', { n: voiceIds.length, max: MAX_SHOT_VOICES })),
+          },
+            voiceAssets.length === 0
+              ? h('div', { className: 'sdp-hint' }, T('shotsVoiceEmpty'))
+              : h('div', { className: 'sdp-chips' }, voiceAssets.map((a) => {
+                const at = voiceIds.indexOf(a.id);
+                const has = !!a.audioFile;
+                return h('button', {
+                  key: a.id, type: 'button',
+                  className: 'sdp-chip' + (at >= 0 ? ' is-on' : '') + (has ? '' : ' is-off'),
+                  title: has ? assetTitle(project, a) : T('shotsVoiceNoSample'),
+                  onClick: () => toggleVoice(a.id),
+                },
+                  at >= 0 ? h('span', { className: 'sdp-refchip-no' }, String(at + 1) + ' ·') : null,
+                  assetTitle(project, a)
+                  + (has ? '' : ' · ' + T('shotsVoiceNoSample')));
+              })),
+          ),
+        ),
+        pick && pickParent ? h(RefVariantPicker, {
+          project, parent: pickParent, refIds, rect: pick.rect,
+          onChoose: (chosenId) => chooseSubjectRef(pickParent, chosenId),
+          onClose: closeRefPick,
+          onManage: () => {
+            closeRefPick();
+            S.assetOpen = '';
+            openVariantModal(pickParent);
+          },
+        }) : null,
+      );
+    }
+
+    // ============================================================
+    // 分镜段三栏：左侧「分镜列表」，中间「选中段详情」，
+    // 右侧「生成视频 + 实时进度 + 成片播放/下载」。
+    // ============================================================
+    function ShotListRail(props) {
+      const { ep, selectedId, onSelect, batch, onBatch, onCancel } = props;
+      const move = (id, dir) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (!e) return;
+        const i = e.shots.findIndex((x) => x.id === id);
+        const j = i + dir;
+        if (i < 0 || j < 0 || j >= e.shots.length) return;
+        const tmp = e.shots[i];
+        e.shots[i] = e.shots[j];
+        e.shots[j] = tmp;
+      });
+      const videoState = (s) => {
+        if (s.videoFile) return 'ok';
+        if (s.videoStatus === 'running') return 'run';
+        if (arr(S.jobs).some((j) => j.kind === 'video' && j.targetId === s.id && j.status === 'running')) return 'run';
+        if (s.videoStatus === 'failed') return 'fail';
+        return 'todo';
+      };
+      const pct = batch && batch.total ? Math.round(((batch.done + batch.failed) / batch.total) * 100) : 0;
+      return h('aside', { className: 'sdp-shotrail is-left', 'aria-label': T('dockList') },
+        h('div', { className: 'sdp-shotrail-head' },
+          h('b', null, T('dockList')),
+          h('span', { className: 'sdp-shotrail-count' }, ep.shots.length),
+          h('button', {
+            type: 'button', className: 'sdp-shotrail-batch' + (batch && batch.running ? ' is-running' : ''),
+            disabled: !!(batch && batch.running), onClick: onBatch, title: T('batchAllHint'),
+          }, batch && batch.running ? T('batchRunning') : T('batchAll')),
+        ),
+        batch
+          ? h('div', { className: 'sdp-batchbar' + (batch.running ? ' is-running' : '') },
+            h('div', { className: 'sdp-batchbar-head' },
+              h('b', null, batch.running
+                ? TF('batchStep', { i: batch.index, total: batch.total })
+                : TF('batchSummary', { done: batch.done, failed: batch.failed })),
+              batch.running
+                ? h('button', { type: 'button', className: 'sdp-batchbar-x', onClick: onCancel }, T('batchCancel'))
+                : h('button', {
+                  type: 'button', className: 'sdp-batchbar-x',
+                  onClick: () => { if (props.onDismissBatch) props.onDismissBatch(); },
+                }, '×'),
+            ),
+            h('div', { className: 'sdp-batchbar-bar' }, h('i', { style: { width: pct + '%' } })),
+            h('div', { className: 'sdp-batchbar-note' }, TF('batchNote', { done: batch.done, failed: batch.failed, total: batch.total })),
+          )
+          : null,
+        h('div', { className: 'sdp-shotrail-list', role: 'listbox', 'aria-label': T('dockList') }, ep.shots.map((s, i) => {
+          const st = videoState(s);
+          const active = s.id === selectedId;
+          return h('div', {
+            key: s.id, role: 'option', 'aria-selected': active, tabIndex: 0,
+            className: 'sdp-shotrail-row' + (active ? ' is-active' : ''),
+            title: s.title || '',
+            onClick: () => onSelect(s.id),
+            onKeyDown: (e) => {
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s.id); }
+            },
+          },
+            h('span', { className: 'sdp-shotrail-no' }, i + 1),
+            s.videoFile
+              ? h('video', {
+                className: 'sdp-shotrail-thumb', src: s.videoUrl || '', muted: true, preload: 'metadata',
+                title: T('mediaVideoReady'),
+              })
+              : h('span', { className: 'sdp-shotrail-thumb is-empty', 'aria-hidden': 'true' }),
+            h('span', { className: 'sdp-shotrail-main' },
+              h('span', { className: 'sdp-shotrail-name' }, s.title || (T('segments') + ' ' + (i + 1))),
+              h('span', { className: 'sdp-shotrail-meta' },
+                h('span', { className: 'sdp-shotrail-dur' }, fmt(s.duration) + T('seconds')),
+                h('span', { className: 'sdp-shotrail-state is-' + st },
+                  st === 'ok' ? T('shotStateDone') : st === 'run' ? T('shotStateRunning') : st === 'fail' ? T('shotStateFailed') : T('shotStateTodo')),
+                h('span', {
+                  className: 'sdp-shotrail-dot is-' + st,
+                  title: st === 'ok' ? T('mediaVideoReady') : st === 'run' ? T('mediaVideoRunning') : st === 'fail' ? T('mediaVideoFailed') : T('dockNoVideo'),
+                }, st === 'ok' ? '●' : st === 'run' ? '…' : st === 'fail' ? '!' : '·'),
+              ),
+            ),
+            h('span', { className: 'sdp-shotrail-move' },
+              h('button', {
+                type: 'button', className: 'sdp-shotrail-mv', title: T('up'), 'aria-label': T('up'),
+                disabled: i === 0,
+                onClick: (e) => { e.stopPropagation(); move(s.id, -1); },
+              }, '↑'),
+              h('button', {
+                type: 'button', className: 'sdp-shotrail-mv', title: T('down'), 'aria-label': T('down'),
+                disabled: i === ep.shots.length - 1,
+                onClick: (e) => { e.stopPropagation(); move(s.id, 1); },
+              }, '↓'),
+            ),
+          );
+        })),
+        ep.shots.length ? null : h('div', { className: 'sdp-shotrail-empty' }, T('shotsEmpty')),
+      );
+    }
+
+    function ShotVideoRail(props) {
+      const { project, ep, shot, onClear } = props;
+      if (!shot) return null;
+      const index = ep.shots.indexOf(shot);
+      const job = arr(S.jobs)
+        .filter((j) => j.kind === 'video' && j.targetId === shot.id)
+        .sort((a, b) => num(b.startedAt, 0) - num(a.startedAt, 0))[0] || null;
+      const running = shot.videoStatus === 'running' || !!(job && job.status === 'running');
+      const pct = running ? Math.max(2, Math.min(100, Math.round(num(job && job.progress, 0) * 100))) : 0;
+      const videoUrl = shot.videoFile ? (shot.videoUrl || '') : '';
+      const failed = !running && !videoUrl && shot.videoStatus === 'failed';
+      const gen = async () => {
+        try {
+          await runJob('videoGenerate', { projectId: project.id, episodeId: ep.id, shotId: shot.id });
+          toast(T('dockQueued'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      return h('aside', { className: 'sdp-shotrail is-right', 'aria-label': T('dockVideoTitle') },
+        h('div', { className: 'sdp-shotrail-head' },
+          h('b', null, T('dockVideoTitle')),
+          h('span', { className: 'sdp-shotrail-count' }, T('segments') + ' ' + (index + 1)),
+        ),
+        h('div', { className: 'sdp-shotvideo' },
+          h('div', { className: 'sdp-shotvideo-title' }, shot.title || (T('segments') + ' ' + (index + 1))),
+          h('div', { className: 'sdp-shotvideo-status' + (failed ? ' is-fail' : '') },
+            running ? (job && job.message ? job.message : T('mediaVideoRunning'))
+              : videoUrl ? T('mediaVideoReady')
+                : failed ? (shot.videoError || T('mediaVideoFailed'))
+                  : T('dockNoVideo')),
+          running ? h('div', { className: 'sdp-shotvideo-progress' },
+            h('div', { className: 'sdp-shotvideo-bar' }, h('i', { style: { width: pct + '%' } })),
+            h('span', null, pct + '%'),
+          ) : null,
+          h('div', { className: 'sdp-shotvideo-actions' },
+            h(Btn, {
+              variant: 'primary', disabled: running, onClick: gen,
+            }, running ? T('mediaVideoRunning') : videoUrl ? T('mediaRegenerate') : T('dockGenerate')),
+          ),
+          videoUrl
+            ? h('div', { className: 'sdp-shotvideo-player' },
+              h('video', { className: 'sdp-shotvideo-video', controls: true, preload: 'metadata', src: videoUrl }),
+              h('div', { className: 'sdp-shotvideo-bar2' },
+                h('span', null, T('dockVideoReady')),
+                h('a', {
+                  className: 'sdp-shotvideo-download', href: videoUrl,
+                  download: String(shot.title || ('shot-' + (index + 1))).replace(/[\\/:*?"<>|]+/g, '-') + '.mp4',
+                }, '⬇ ' + T('dockDownload')),
+                h('button', {
+                  type: 'button', className: 'sdp-shotvideo-clear', title: T('shotClearVideo'),
+                  onClick: () => { if (onClear) onClear(shot.id); },
+                }, T('shotClearVideo')),
+              ),
+            )
+            : h('div', { className: 'sdp-shotvideo-empty' }, failed ? (shot.videoError || T('mediaVideoFailed')) : T('dockNoVideo')),
+        ),
+      );
+    }
+
+    function ShotsWorkspace(props) {
+      const { project, ep, notices } = props;
+      const [selId, setSelId] = useState('');
+      const [batch, setBatch] = useState(null);
+      const batchRun = useRef(false);
+      const batchCancel = useRef(false);
+      const shot = ep.shots.find((x) => x.id === selId) || ep.shots[0] || null;
+
+      const refresh = async () => {
+        try {
+          const r = await api('projectGet', { id: project.id });
+          if (r && r.project) replaceProject(r.project);
+        } catch { /* 下一次轮询会补上 */ }
+      };
+      const generateShot = async (shotId) => {
+        const r = await runJob('videoGenerate', { projectId: project.id, episodeId: ep.id, shotId });
+        const j = r && r.job ? await waitJobDone(r.job.id) : null;
+        if (j && j.result && j.result.project) replaceProject(j.result.project);
+        else await refresh();
+        return j;
+      };
+      const clearVideo = async (shotId) => {
+        try {
+          const r = await api('videoClear', { projectId: project.id, episodeId: ep.id, shotId });
+          if (r && r.project) replaceProject(r.project);
+          toast(T('shotVideoCleared'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      // 一键生成：逐段生成 → 成功就自动切到下一段；已生成的段跳过。
+      const startBatch = async () => {
+        if (batchRun.current) return;
+        const todo = ep.shots.filter((s) => !s.videoFile);
+        if (!todo.length) { toast(T('batchNothing')); return; }
+        batchRun.current = true;
+        batchCancel.current = false;
+        let done = 0;
+        let failed = 0;
+        setBatch({ running: true, total: todo.length, index: 0, done, failed, currentId: '' });
+        for (let i = 0; i < todo.length; i += 1) {
+          if (batchCancel.current) break;
+          const s = todo[i];
+          setSelId(s.id);
+          setBatch({ running: true, total: todo.length, index: i + 1, done, failed, currentId: s.id });
+          try {
+            const j = await generateShot(s.id);
+            if (j && j.status === 'done') done += 1; else failed += 1;
+          } catch { failed += 1; }
+          setBatch({ running: true, total: todo.length, index: i + 1, done, failed, currentId: '' });
+        }
+        batchRun.current = false;
+        setBatch({ running: false, total: todo.length, index: todo.length, done, failed, currentId: '' });
+        toast(TF('batchDone', { done, failed }));
+      };
+      const cancelBatch = () => {
+        if (!batchRun.current) return;
+        batchCancel.current = true;
+        toast(T('batchCancelling'));
+      };
+      if (!ep.shots.length) {
+        return h(React.Fragment, null,
+          h(StageHead, { project, ep, stage: 'shots' }),
+          h(ShotsStage, { project, ep }),
+        );
+      }
+      const rail = {
+        ep,
+        selectedId: shot ? shot.id : '',
+        onSelect: setSelId,
+        batch,
+        onBatch: startBatch,
+        onCancel: cancelBatch,
+        onDismissBatch: () => setBatch(null),
+      };
+      return h('div', { className: 'sdp-shotsw' },
+        h(ShotListRail, rail),
+        h('div', { className: 'sdp-shotsw-main' },
+          notices || null,
+          h(StageHead, { project, ep, stage: 'shots' }),
+          h(ShotsStage, { project, ep, selectedId: shot ? shot.id : '', onSelect: setSelId }),
+        ),
+        h(ShotVideoRail, { project, ep, shot, onClear: clearVideo }),
+      );
+    }
+
+    function ShotsStage(props) {
+      const { project, ep, selectedId } = props;
+      const index = ep.shots.findIndex((s) => s.id === selectedId);
+      const shot = index >= 0 ? ep.shots[index] : (ep.shots[0] || null);
+      if (!shot) {
+        return h(Empty, { title: T('shotsEmpty'), hint: T('shotsHintAdd') });
+      }
+      return h('div', { className: 'sdp-shots' },
+        h(ShotCard, {
+          key: shot.id, project, ep, shot, index: ep.shots.indexOf(shot), total: ep.shots.length,
+        }),
+      );
+    }
+
+    // ============================================================
+
+    function FinalStage(props) {
+      const { project, ep } = props;
+      const stats = episodeStats(ep);
+      const plan = episodePlan(ep);
+      const defaults = (S.settings && S.settings.render) || {};
+      const [burn, setBurn] = useState(!!defaults.burnSubtitles);
+      const [height, setHeight] = useState(num(defaults.height, 720) || 720);
+      const active = arr(S.jobs).filter((j) => j.episodeId === ep.id && j.kind === 'final' && j.status === 'running');
+      const missing = plan.shots.filter((s) => !s.video).length;
+      const setFinal = (k, v) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (e) e.final[k] = v;
+      });
+      const setCheck = (k, v) => mutate((p) => {
+        const e = p.episodes.find((x) => x.id === ep.id);
+        if (e) { e.final.checks = e.final.checks || {}; e.final.checks[k] = v; }
+      });
+      const copyScript = async () => {
+        try {
+          await flush();
+          const r = await api('exportText', { projectId: project.id, episodeId: ep.id });
+          await copyText(r.text || '');
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const render = async () => {
+        try {
+          await runJob('finalRender', { projectId: project.id, episodeId: ep.id, burnSubtitles: burn, height: num(height, 720) });
+          toast(T('finalRendering'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      return h('div', null,
+        h('div', { className: 'sdp-stats' },
+          h(Stat, { value: ep.script.scenes.length, label: T('scenes') }),
+          h(Stat, { value: ep.shots.length, label: T('segments') }),
+          h(Stat, { value: plan.video + '/' + plan.shots.length, label: T('videoShort'), warn: plan.video < plan.shots.length }),
+          h(Stat, { value: plan.audio + '/' + plan.speech, label: T('audioShort'), warn: plan.audio < plan.speech }),
+          h(Stat, { value: ep.final.delivered ? '✓' : '—', label: T('finalDelivered'), warn: !ep.final.delivered }),
+        ),
+        h(Card, { title: T('finalRender'), sub: T('finalRenderHint') },
+          h('div', { className: 'sdp-grid3' },
+            h(Field, { label: T('finalBurn') },
+              h('label', { className: 'sdp-toggle' },
+                h('input', { type: 'checkbox', checked: burn, onChange: (e) => setBurn(e.target.checked) }),
+                T('finalBurn'),
+              ),
+            ),
+            h(Field, { label: T('finalHeight') },
+              h(TextInput, { type: 'number', min: 240, step: 30, value: height, inputMode: 'numeric', onChange: (v) => setHeight(clamp(num(v, 720), 240, 2160)) }),
+            ),
+            h(Field, { label: T('finalTimelineTitle') },
+              h('div', { className: 'sdp-media-meta' }, fmt(plan.total) + T('seconds') + ' · ' + plan.shots.length + ' ' + T('segments')),
+            ),
+          ),
+          h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' } },
+            h(Btn, { variant: 'primary', onClick: render, disabled: missing > 0 || active.length > 0 },
+              active.length ? T('finalRendering') : T('finalRender')),
+          ),
+          missing > 0 ? h('div', { className: 'sdp-warnbox' }, TF('finalNeedVideo', { n: missing })) : null,
+          active.map((j) => h('div', { key: j.id, style: { marginTop: '10px' } },
+            h('div', { className: 'sdp-media-meta' }, jobStatusLabel(j) + (j.message ? ' · ' + j.message : '')),
+            h('div', { className: 'sdp-progress' }, h('i', { style: { width: Math.round(num(j.progress, 0) * 100) + '%' } })),
+          )),
+          ep.final.fileUrl
+            ? h('div', { style: { marginTop: '12px' } },
+              h('video', { className: 'sdp-video', controls: true, preload: 'metadata', src: ep.final.fileUrl }),
+              h('div', { className: 'sdp-audio-line', style: { marginTop: '8px' } },
+                h('a', { className: 'sdp-btn is-tiny', href: ep.final.fileUrl, download: true }, T('finalFile')),
+                ep.final.subtitleUrl ? h('a', { className: 'sdp-btn is-tiny', href: ep.final.subtitleUrl, download: true }, T('finalDownloadSrt')) : null,
+                h('span', { className: 'sdp-media-meta' }, T('finalFile') + '：' + (ep.final.file || '—')
+                  + (ep.final.duration ? ' · ' + fmt(ep.final.duration) + T('seconds') : '')),
+              ),
+            )
+            : null,
+        ),
+        h(Card, {
+          title: T('finalTimelineTitle'),
+          sub: plan.warnings ? TF('finalTimelineWarn', { n: plan.warnings }) : T('finalTimelineOk'),
+        },
+          h('table', { className: 'sdp-timeline' },
+            h('thead', null, h('tr', null, ['#', T('shotsTimelineStart'), T('shotsTimelineEnd'), T('seconds'), T('audioShort'), T('videoShort')].map((x) => h('th', { key: x }, x)))),
+            h('tbody', null, plan.shots.map((s) => h('tr', { key: s.id },
+              h('td', { className: 'is-num' }, '第' + s.no + '段'),
+              h('td', { className: 'is-num' }, fmt(s.start)),
+              h('td', { className: 'is-num' }, fmt(s.end)),
+              h('td', { className: 'is-num' }, fmt(s.duration)),
+              h('td', { className: 'is-num', style: s.over ? { color: 'var(--sdp-warn-label)' } : null }, s.audioSeconds ? fmt(s.audioSeconds) : '—'),
+              h('td', null, s.video ? T('yesShort') : '—'),
+            ))),
+          ),
+          plan.warnings
+            ? h('div', { className: 'sdp-warnbox' },
+              plan.shots.filter((s) => !s.video || s.over).slice(0, 8).map((s) => h('div', { key: s.id },
+                '第' + s.no + '段' + (s.over ? '：' + T('mediaOverAudio') : '：' + T('clipsNeedVideo')))),
+            )
+            : h('div', { className: 'sdp-okbox' }, T('finalTimelineOk')),
+        ),
+        h(Card, { title: T('stageFinal'), sub: T('descFinal') },
+          h(Field, { label: T('finalUrl') },
+            h(TextInput, { value: ep.final.url, placeholder: 'https://… 或 /path/to/final.mp4', onChange: (v) => setFinal('url', v) }),
+          ),
+          h(Field, { label: T('finalNote') },
+            h(TextArea, { value: ep.final.note, rows: 3, placeholder: T('finalNotePh'), onChange: (v) => setFinal('note', v) }),
+          ),
+          h('label', { className: 'sdp-toggle' },
+            h('input', { type: 'checkbox', checked: !!ep.final.delivered, onChange: (e) => setFinal('delivered', e.target.checked) }),
+            T('finalDelivered'),
+          ),
+        ),
+        h(Card, { title: T('finalChecks') },
+          ['sound', 'color', 'subtitle', 'loudness'].map((k) => h('label', { className: 'sdp-toggle', key: k },
+            h('input', {
+              type: 'checkbox', checked: !!(ep.final.checks && ep.final.checks[k]),
+              onChange: (e) => setCheck(k, e.target.checked),
+            }),
+            T({ sound: 'checkSound', color: 'checkColor', subtitle: 'checkSubtitle', loudness: 'checkLoudness' }[k]),
+          )),
+        ),
+        h(Card, { title: T('exportTxt') },
+          h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+            h(Btn, { variant: 'primary', onClick: () => exportEpisode(ep) }, T('finalExport')),
+            h(Btn, { onClick: copyScript }, T('finalCopy')),
+          ),
+          str(ep.final.note).trim() ? null : h('div', { className: 'sdp-hint', style: { marginTop: '8px' } }, T('finalEmpty')),
+        ),
+      );
+    }
+
+    // ============================================================
+    // 设置 / 小说 / 管理
+    // ============================================================
+    function SettingsModal() {
+      const [form, setForm] = useState(null);
+      const [keys, setKeys] = useState({ image: '', tts: '', vision: '', video: '' });
+      const [clear, setClear] = useState({ image: false, tts: false, vision: false, video: false });
+      useEffect(() => {
+        api('settingsGet').then((r) => {
+          const next = JSON.parse(JSON.stringify(r.settings || {}));
+          next.video = next.video || { baseUrl: '', model: '', keySet: false, protocol: 'auto', size: '', pollSec: 5, timeoutSec: 900 };
+          next.render = next.render || {
+            ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', height: 720, fps: 25, loudness: -14,
+            burnSubtitles: false, fontName: 'Noto Sans CJK SC', fontsDir: '/system/fonts',
+          };
+          setForm(next);
+        }).catch((e) => toast(String(e.message || e)));
+      }, []);
+      if (!form) {
+        return h(Modal, { title: T('settingsTitle'), onClose: () => { S.modal = null; emit(); } }, h(Spinner, { label: T('loading') }));
+      }
+      const setSec = (sec, k, v) => setForm((f) => {
+        const next = JSON.parse(JSON.stringify(f));
+        next[sec][k] = v;
+        return next;
+      });
+      const save = async () => {
+        const patch = {};
+        ['image', 'tts', 'vision', 'video'].forEach((sec) => {
+          patch[sec] = Object.assign({}, form[sec], { apiKey: keys[sec] || '' });
+          if (clear[sec]) patch[sec].clearKey = true;
+        });
+        if (form.render) patch.render = Object.assign({}, form.render);
+        const ok = await saveSettings(patch);
+        if (ok) { S.modal = null; emit(); }
+      };
+      const keyField = (sec) => h('div', null,
+        h(TextInput, {
+          value: keys[sec], type: 'password',
+          placeholder: form[sec].keySet ? T('settingsApiKeySaved') : '',
+          onChange: (v) => setKeys((k) => Object.assign({}, k, { [sec]: v })),
+        }),
+        h('label', { className: 'sdp-checkline' },
+          h('input', { type: 'checkbox', checked: clear[sec], onChange: (e) => setClear((c) => Object.assign({}, c, { [sec]: e.target.checked })) }),
+          T('settingsClearKey'),
+        ),
+      );
+      const section = (sec, title, fields, note) => h('div', { className: 'sdp-settings-sec' },
+        h('h4', null, title),
+        h('div', { className: 'sdp-setting-grid' },
+          h('label', null, T('settingsBaseUrl')),
+          h(TextInput, { value: form[sec].baseUrl, placeholder: T('settingsBaseUrlPh'), onChange: (v) => setSec(sec, 'baseUrl', v) }),
+          h('label', null, T('settingsApiKey')),
+          keyField(sec),
+          h('label', null, T('settingsModel')),
+          h(TextInput, { value: form[sec].model, onChange: (v) => setSec(sec, 'model', v) }),
+          fields || null,
+        ),
+        note ? h('div', { className: 'sdp-settings-note' }, note) : null,
+      );
+      return h(Modal, {
+        title: T('settingsTitle'), onClose: () => { S.modal = null; emit(); },
+        headActions: h(Btn, { variant: 'primary', onClick: save }, T('save')),
+      },
+        h('div', { className: 'sdp-hint', style: { marginBottom: '12px' } }, T('settingsHint')),
+        section('image', T('settingsImage'),
+          [h('label', null, T('settingsSize')),
+          h(TextInput, { value: form.image.size, placeholder: '1024x1536 / 留空按类型', onChange: (v) => setSec('image', 'size', v) })]),
+        section('tts', T('settingsTTS'),
+          [h('label', null, T('settingsVoice')),
+          h(TextInput, { value: form.tts.voice, placeholder: 'alloy', onChange: (v) => setSec('tts', 'voice', v) }),
+          h('label', null, T('settingsFormat')),
+          h(TextInput, { value: form.tts.format, placeholder: 'mp3', onChange: (v) => setSec('tts', 'format', v) }),
+          h('label', null, T('settingsSpeed')),
+          h(TextInput, {
+            value: form.tts.speed == null ? '' : String(form.tts.speed), placeholder: '1',
+            onChange: (v) => setSec('tts', 'speed', v),
+          })]),
+        section('vision', T('settingsVision'),
+          [h('label', null, ''),
+          h('div', { className: 'sdp-hint' }, T('settingsVisionHint'))], T('settingsVisionHint')),
+        section('video', T('settingsVideo'),
+          [h('label', null, T('settingsProtocol')),
+          h(Select, {
+            value: form.video.protocol || 'auto',
+            onChange: (v) => setSec('video', 'protocol', v),
+            options: [
+              { value: 'auto', label: T('settingsProtocolAuto') },
+              { value: 'task', label: T('settingsProtocolTask') },
+              { value: 'sora', label: T('settingsProtocolSora') },
+              { value: 'h3', label: T('settingsProtocolH3') },
+            ],
+          }),
+          h('label', null, T('settingsSize')),
+          h(TextInput, {
+            value: form.video.size || '',
+            placeholder: T(form.video.protocol === 'h3' ? 'settingsSizePhH3' : 'settingsSizePhVideo'),
+            onChange: (v) => setSec('video', 'size', v),
+          }),
+          h('label', null, T('settingsPollSec')),
+          h(TextInput, { type: 'number', min: 1, step: 1, value: form.video.pollSec, onChange: (v) => setSec('video', 'pollSec', num(v, 5)) }),
+          h('label', null, T('settingsTimeoutSec')),
+          h(TextInput, { type: 'number', min: 30, step: 30, value: form.video.timeoutSec, onChange: (v) => setSec('video', 'timeoutSec', num(v, 900)) })],
+          T('settingsVideoHint')),
+        h('div', { className: 'sdp-settings-sec' },
+          h('h4', null, T('settingsRender')),
+          h('div', { className: 'sdp-setting-grid' },
+            h('label', null, T('settingsFfmpeg')),
+            h(TextInput, { value: form.render.ffmpeg || '', placeholder: 'ffmpeg', onChange: (v) => setSec('render', 'ffmpeg', v) }),
+            h('label', null, T('settingsFfprobe')),
+            h(TextInput, { value: form.render.ffprobe || '', placeholder: 'ffprobe', onChange: (v) => setSec('render', 'ffprobe', v) }),
+            h('label', null, T('settingsHeight')),
+            h(TextInput, { type: 'number', min: 240, step: 30, value: form.render.height, onChange: (v) => setSec('render', 'height', num(v, 720)) }),
+            h('label', null, T('settingsFps')),
+            h(TextInput, { type: 'number', min: 12, step: 1, value: form.render.fps, onChange: (v) => setSec('render', 'fps', num(v, 25)) }),
+            h('label', null, T('settingsLoudness')),
+            h(TextInput, { type: 'number', min: -40, step: 1, value: form.render.loudness, onChange: (v) => setSec('render', 'loudness', num(v, -14)) }),
+            h('label', null, T('settingsFont')),
+            h(TextInput, { value: form.render.fontName || '', onChange: (v) => setSec('render', 'fontName', v) }),
+            h('label', null, T('settingsFontsDir')),
+            h(TextInput, { value: form.render.fontsDir || '', placeholder: '/system/fonts', onChange: (v) => setSec('render', 'fontsDir', v) }),
+            h('label', null, T('settingsBurn')),
+            h('label', { className: 'sdp-checkline' },
+              h('input', { type: 'checkbox', checked: !!form.render.burnSubtitles, onChange: (e) => setSec('render', 'burnSubtitles', e.target.checked) }),
+              T('settingsBurn'),
+            ),
+          ),
+          h('div', { className: 'sdp-settings-note' }, T('settingsRenderHint')),
+          S.renderInfo && S.renderInfo.ffmpeg && S.renderInfo.ffprobe && S.renderInfo.ffmpeg.ok && S.renderInfo.ffprobe.ok
+            ? h('div', { className: 'sdp-okbox' }, T('renderOk') + ' · ' + String(S.renderInfo.ffmpeg.version || '').slice(0, 60))
+            : h('div', { className: 'sdp-warnbox' }, TF('renderMissing', {
+              msg: (S.renderInfo && S.renderInfo.ffmpeg && S.renderInfo.ffmpeg.error)
+                || (S.renderInfo && S.renderInfo.ffprobe && S.renderInfo.ffprobe.error)
+                || (S.renderInfo ? '?' : '宿主未重启：旧版本 ping 不返回 ffmpeg 状态'),
+            })),
+        ),
+        h('div', { className: 'sdp-settings-sec' },
+          h('h4', null, T('dataRoot')),
+          h('div', { className: 'sdp-hint', style: { wordBreak: 'break-all' } }, S.root || '—'),
+          h('div', { className: 'sdp-settings-note' }, T('dataRootHint')),
+        ),
+      );
+    }
+
+    function NovelModal() {
+      const [text, setText] = useState(S.novelText || '');
+      const [title, setTitle] = useState(S.novelTitle || '');
+      const [createEpisodes, setCreateEpisodes] = useState(true);
+      const [h3, setH3] = useState(false);
+      const [h3Count, setH3Count] = useState(1);
+      const [h3Info, setH3Info] = useState(S.h3Info || null);
+      const touched = useRef(false);
+      const mounted = useRef(true);
+      const [busy, setBusy] = useState(false);
+      const fileRef = useRef(null);
+      const h3Ready = !!(h3Info && h3Info.model && h3Info.skill);
+      const loadH3Info = () => {
+        setH3Info(null);
+        api('h3Info').then((r) => {
+          if (!mounted.current) return;
+          S.h3Info = r;
+          setH3Info(r);
+        }).catch((e) => {
+          if (!mounted.current) return;
+          // 旧宿主 / 重启窗口里 RPC 会 400：把错误落到 h3Info，不能永远停在「加载中」。
+          const failed = { model: false, skill: false, error: String((e && e.message) || e) };
+          S.h3Info = failed;
+          setH3Info(failed);
+        });
+      };
+      useEffect(() => {
+        mounted.current = true;
+        loadH3Info();
+        return () => { mounted.current = false; };
+      }, []);
+      useEffect(() => {
+        if (h3Ready && !touched.current) setH3(true);
+      }, [h3Ready]);
+      const onFile = (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          setText(String(r.result || ''));
+          if (!title) setTitle(f.name.replace(/\.[^.]+$/, ''));
+        };
+        r.readAsText(f);
+      };
+      const run = async () => {
+        if (!text.trim()) { toast(T('novelNoText')); return; }
+        setBusy(true);
+        let imported = null;
+        try {
+          S.novelText = text; S.novelTitle = title;
+          imported = await api('novelImport', { id: S.project.id, text, title: title || S.project.name, createEpisodes });
+          if (imported.project) replaceProject(imported.project);
+          await refreshProjects();
+          const target = imported.project && imported.project.episodes.find((e) => e.chapterIndex === 1);
+          if (target) { S.episodeId = target.id; S.stage = 'script'; }
+          S.modal = null;
+          emit();
+        } catch (e) {
+          toast(String((e && e.message) || e));
+          setBusy(false);
+          return;
+        }
+        try {
+          if (h3 && h3Ready) {
+            const n = Math.max(1, Math.min(50, Number(h3Count) || 1));
+            const started = await runJob('h3Generate', { projectId: imported.project.id, count: n });
+            toast(started && started.job ? TF('h3Started', { n }) : TF('novelImported', { n: (imported.chapters || []).length, m: imported.created || 0 }));
+          } else {
+            toast(TF('novelImported', { n: (imported.chapters || []).length, m: imported.created || 0 }));
+          }
+        } catch (e) {
+          toast(T('h3ImportOk') + String((e && e.message) || e));
+        } finally {
+          setBusy(false);
+        }
+      };
+      return h(Modal, {
+        title: T('novelTitle'), onClose: () => { S.modal = null; emit(); },
+        headActions: h(Btn, {
+          variant: 'primary', onClick: run, disabled: busy || (h3 && !h3Ready),
+        }, busy ? T('loading') : (h3 && h3Ready ? T('h3Run') : T('novelImport'))),
+      },
+        h('div', { className: 'sdp-hint', style: { marginBottom: '10px' } }, T('novelHint')),
+        h(Field, { label: T('novelName') },
+          h(TextInput, { value: title, placeholder: T('novelName'), onChange: setTitle }),
+        ),
+        h(Field, { label: T('novelText') },
+          h(TextArea, { value: text, rows: 12, placeholder: T('novelTextPh'), onChange: setText }),
+        ),
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+          h(Btn, { onClick: () => fileRef.current && fileRef.current.click() }, T('novelFile')),
+          h('input', { ref: fileRef, type: 'file', accept: '.txt,.md,text/plain', style: { display: 'none' }, onChange: onFile }),
+          h('label', { className: 'sdp-checkline' },
+            h('input', { type: 'checkbox', checked: createEpisodes, onChange: (e) => setCreateEpisodes(e.target.checked) }),
+            T('novelCreateEpisodes'),
+          ),
+        ),
+        h('div', { className: 'sdp-h3box' },
+          h('label', { className: 'sdp-checkline' },
+            h('input', {
+              type: 'checkbox', checked: h3, disabled: !h3Ready,
+              onChange: (e) => { touched.current = true; setH3(e.target.checked); },
+            }),
+            T('h3Mode'),
+          ),
+          h('div', { className: 'sdp-hint' }, h3Ready
+            ? T('h3ModeHint')
+            : (h3Info ? (h3Info.error || T('h3Unavailable')) : T('loading'))),
+          (!h3Ready && h3Info)
+            ? h('div', { style: { marginTop: '6px' } }, h(Btn, { tiny: true, onClick: loadH3Info }, T('h3Retry')))
+            : null,
+          h3 && h3Ready
+            ? h('div', { style: { marginTop: '8px', maxWidth: '220px' } },
+              h(Field, { label: T('h3Count') },
+                h(TextInput, {
+                  type: 'number', min: 1, max: 50, value: String(h3Count),
+                  onChange: (v) => setH3Count(Math.max(1, Math.min(50, Number(v) || 1))),
+                }),
+              ),
+            )
+            : null,
+        ),
+      );
+    }
+
+
+    function ManageModal() {
+      const [name, setName] = useState('');
+      const [epTitle, setEpTitle] = useState('');
+      const [busy, setBusy] = useState(false);
+      const fileRef = useRef(null);
+      const project = S.project;
+      const create = async () => {
+        if (!name.trim()) return;
+        setBusy(true);
+        try {
+          await createProject(name.trim());
+          setName('');
+          toast(T('saved'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+        finally { setBusy(false); }
+      };
+      const renameProject = async (id, value) => {
+        if (!value.trim()) return;
+        if (project && id === project.id) { mutate((p) => { p.name = value; }); return; }
+        try {
+          const r = await api('projectGet', { id });
+          const doc = Object.assign({}, r.project, { name: value });
+          await api('projectSave', { id, project: doc, baseRev: r.rev });
+          await refreshProjects();
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const removeProject = async (id) => {
+        try {
+          await api('projectDelete', { id });
+          await refreshProjects();
+          if (project && id === project.id) {
+            if (S.projects.length) await openProject(S.projects[0].id);
+            else { S.project = null; S.ready = true; emit(); }
+          }
+          emit();
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const addEpisode = () => {
+        if (!project) return;
+        const ep0 = blankEpisode(epTitle.trim() || '第' + (project.episodes.length + 1) + '集');
+        mutate((p) => { p.episodes.push(ep0); });
+        S.episodeId = ep0.id;
+        setEpTitle('');
+        emit();
+      };
+      const exportProject = async (id) => {
+        try {
+          const r = await api('projectGet', { id });
+          downloadText(sanitizeFilename(r.project.name) + '.json', JSON.stringify(r.project, null, 2));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const onImport = (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = async () => {
+          try {
+            const parsed = JSON.parse(String(r.result || ''));
+            const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.projects) ? parsed.projects : [parsed]);
+            let lastId = '';
+            for (const item of items) {
+              if (!item || typeof item !== 'object') continue;
+              const cr = await api('projectCreate', { name: str(item.name) || '导入项目' });
+              const doc = Object.assign({}, item, { id: cr.project.id });
+              await api('projectSave', { id: cr.project.id, project: doc, baseRev: cr.rev });
+              lastId = cr.project.id;
+            }
+            await refreshProjects();
+            if (lastId) await openProject(lastId);
+            toast(T('projectImported'));
+            emit();
+          } catch (err) { toast(String((err && err.message) || err)); }
+        };
+        r.readAsText(f);
+      };
+      const loadSample = async () => {
+        setBusy(true);
+        try {
+          await createProject('门缝里的字条', demoProject());
+          S.modal = null;
+          toast(T('sample'));
+          emit();
+        } catch (e) { toast(String((e && e.message) || e)); }
+        finally { setBusy(false); }
+      };
+      return h(Modal, {
+        title: T('manage'), wide: true, onClose: () => { S.modal = null; emit(); },
+        headActions: h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+          h(Btn, { onClick: loadSample, disabled: busy }, T('sample')),
+          h(Btn, { onClick: () => fileRef.current && fileRef.current.click() }, T('importProject')),
+          h('input', { ref: fileRef, type: 'file', accept: '.json,application/json', style: { display: 'none' }, onChange: onImport }),
+        ),
+      },
+        h('section', { className: 'sdp-modal-section' },
+          h('div', { className: 'sdp-modal-label' }, T('manageProjects')),
+          S.projects.map((p) => h('div', { key: p.id, className: 'sdp-listrow' + (project && p.id === project.id ? ' is-active' : '') },
+            h(TextInput, { value: p.id === (project && project.id) ? project.name : p.name, onChange: (v) => renameProject(p.id, v) }),
+            h('span', { className: 'sdp-count' }, p.episodeCount + ' ' + T('episode') + ' · ' + p.assetCount + ' ' + T('items')),
+            p.id === (project && project.id) ? null : h(Btn, { tiny: true, onClick: () => openProject(p.id) }, T('switchTo')),
+            h(Btn, { tiny: true, onClick: () => exportProject(p.id) }, 'JSON'),
+            h(DeleteBtn, { onDelete: () => removeProject(p.id) }),
+          )),
+          h('div', { className: 'sdp-newrow' },
+            h(TextInput, { value: name, placeholder: T('newProjectPh'), onChange: setName }),
+            h(Btn, { onClick: create, disabled: !name.trim() || busy }, '+ ' + T('add')),
+          ),
+        ),
+        project ? h('section', { className: 'sdp-modal-section' },
+          h('div', { className: 'sdp-modal-label' }, T('manageEpisodes') + ' · ' + project.name),
+          project.episodes.map((ep) => h('div', { key: ep.id, className: 'sdp-listrow' + (ep.id === S.episodeId ? ' is-active' : '') },
+            h(TextInput, {
+              value: ep.title,
+              onChange: (v) => mutate((p) => { const e = p.episodes.find((x) => x.id === ep.id); if (e) e.title = v; }),
+            }),
+            ep.chapterIndex != null ? h('span', { className: 'sdp-count' }, TF('episodeChapter', { n: ep.chapterIndex })) : null,
+            ep.id === S.episodeId ? null : h(Btn, { tiny: true, onClick: () => { selectEpisode(ep.id); } }, T('switchTo')),
+            h(DeleteBtn, {
+              onDelete: () => {
+                mutate((p) => {
+                  p.episodes = p.episodes.filter((x) => x.id !== ep.id);
+                  if (!p.episodes.length) p.episodes.push(blankEpisode('第1集'));
+                });
+                if (S.episodeId === ep.id) S.episodeId = currentProject().episodes[0].id;
+                emit();
+              },
+            }),
+          )),
+          h('div', { className: 'sdp-newrow' },
+            h(TextInput, { value: epTitle, placeholder: T('newEpisodePh'), onChange: setEpTitle }),
+            h(Btn, { onClick: addEpisode }, '+ ' + T('add')),
+          ),
+        ) : null,
+        h('section', { className: 'sdp-modal-section' },
+          h('div', { className: 'sdp-modal-label' }, T('dataRoot')),
+          h('div', { className: 'sdp-hint', style: { wordBreak: 'break-all' } }, S.root || '—'),
+          h('div', { className: 'sdp-hint' }, T('dataLocal')),
+        ),
+      );
+    }
+
+    // ============================================================
+    // 页面
+    // ============================================================
+    function PanelIcon(props) {
+      return h('span', { style: { display: 'inline-flex', color: 'currentColor' } },
+        h(MarkIcon, { size: (props && props.size) || 18 }),
+      );
+    }
+    // 阶段页不再有大标题与说明（0.21 起连带阶段检查一起移除），只留一行
+    // 「第 N 步 / 共 M 步」；页面标题只给读屏，进度看左侧阶段栏，闸门看 sdp_status。
+    function StageHead(props) {
+      const { stage } = props;
+      const meta = STAGES.find((s) => s.id === stage) || STAGES[0];
+      return h('div', { className: 'sdp-stage-head' },
+        h('h1', { className: 'sdp-sr-only' }, T(meta.title)),
+        h('div', { className: 'sdp-eyebrow' }, TF('stageOf', { n: meta.n, total: STAGES.length })),
+      );
+    }
+    function Rail(props) {
+      const { project, ep } = props;
+      const done = STAGES.filter((s) => checkStage(project, s.id, ep).ok).length;
+      const item = (s) => {
+        const chk = checkStage(project, s.id, ep);
+        return h('button', {
+          key: s.id, type: 'button',
+          className: 'sdp-stageitem' + (S.stage === s.id ? ' is-active' : '') + (chk.ok ? ' is-done' : ''),
+          onClick: () => nav(s.id),
+          title: T(s.desc),
+        },
+          h('span', { className: 'sdp-num' }, chk.ok ? '✓' : String(s.n).padStart(2, '0')),
+          h('span', { className: 'sdp-stagename' }, T(s.title)),
+          h('span', { className: 'sdp-stagebadge' }, stageBadge(project, s.id, ep)),
+        );
+      };
+      return h('aside', { className: 'sdp-rail' },
+        h('div', { className: 'sdp-rail-head' },
+          h('span', { className: 'sdp-rail-title' }, T('stageRail')),
+          h('span', { className: 'sdp-rail-progress' }, done + '/' + STAGES.length),
+        ),
+        h('div', { className: 'sdp-bar' }, h('i', { style: { width: (done / STAGES.length * 100) + '%' } })),
+        h('div', { className: 'sdp-rail-list' },
+          h('div', { className: 'sdp-rail-group' }, T('projectGroup')),
+          PROJECT_STAGES.map(item),
+          h('div', { className: 'sdp-rail-group' }, T('episodeGroup')),
+          EPISODE_STAGES.map(item),
+        ),
+        h('div', { className: 'sdp-rail-stat' },
+          h('div', { className: 'sdp-rail-statrow' }, h('span', null, T('scenes')), h('b', null, ep ? ep.script.scenes.length : 0)),
+          h('div', { className: 'sdp-rail-statrow' }, h('span', null, T('segments')), h('b', null, ep ? ep.shots.length : 0)),
+          h('div', { className: 'sdp-rail-statrow' }, h('span', null, T('seconds')), h('b', null, ep ? fmt(episodeStats(ep).seconds) : 0)),
+          h('div', { className: 'sdp-rail-statrow' }, h('span', null, T('stageAssets')), h('b', null, libraryAssets(project).length)),
+        ),
+        h('div', { className: 'sdp-rail-note' }, T('dataLocal')),
+      );
+    }
+    function Lightbox() {
+      const box = S.lightbox;
+      useEffect(() => {
+        if (!box) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') closeLightbox(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [box]);
+      if (!box) return null;
+      return h('div', {
+        className: 'sdp-lightbox',
+        onClick: (e) => { if (e.target === e.currentTarget) closeLightbox(); },
+      },
+        h('button', { type: 'button', className: 'sdp-lightbox-close', title: T('lightboxClose'), onClick: closeLightbox }, '×'),
+        h('img', { src: box.src, alt: box.title }),
+        box.title ? h('div', { className: 'sdp-lightbox-cap' }, box.title) : null,
+      );
+    }
+    function Page() {
+      useStore();
+      const mounted = useRef(false);
+      useEffect(() => {
+        if (mounted.current) return;
+        mounted.current = true;
+        if (S.ready && S.project) return;
+        boot();
+      }, []);
+      if (S.loading) return h('div', { className: 'sdp-page' }, h('div', { className: 'sdp-loading' }, h(Spinner, { label: T('loading') })));
+      if (S.error) {
+        return h('div', { className: 'sdp-page' },
+          h('div', { className: 'sdp-errorbox' },
+            h('div', { style: { fontWeight: 700, marginBottom: '6px' } }, T('loadFailed')),
+            h('div', { style: { wordBreak: 'break-word' } }, S.error),
+            h('div', { style: { marginTop: '12px' } },
+              h(Btn, { variant: 'primary', onClick: () => { S.error = ''; boot(); } }, T('retry')),
+            ),
+          ),
+        );
+      }
+      if (!S.project) {
+        return h('div', { className: 'sdp-page' },
+          h('header', { className: 'sdp-top' },
+            h('div', { className: 'sdp-brand' },
+              h('div', { className: 'sdp-mark' }, h(MarkIcon, { size: 24 })),
+              h('div', { className: 'sdp-brandtext' },
+                h('div', { className: 'sdp-brandname' }, T('panel')),
+                h('div', { className: 'sdp-tagline' }, T('tagline')),
+              ),
+            ),
+          ),
+          h('div', { className: 'sdp-empty-page' },
+            h('div', { className: 'sdp-empty-page-card' },
+              h('h2', null, T('emptyPage')),
+              h('p', null, T('descBrief')),
+              h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' } },
+                h(Btn, { variant: 'primary', onClick: () => createProject(T('newProject')) }, T('createFirst')),
+                h(Btn, { onClick: () => createProject('门缝里的字条', demoProject()) }, T('sample')),
+              ),
+            ),
+          ),
+          S.modal ? h(ManageModal) : null,
+          S.toast ? h('div', { className: 'sdp-toast' }, S.toast) : null,
+        );
+      }
+      const project = S.project;
+      const ep = currentEpisode();
+      const content = {
+        brief: () => h(BriefStage, { project }),
+        bible: () => h(BibleStage, { project }),
+        assets: () => h(AssetsStage, { project }),
+        script: () => (ep ? h(ScriptStage, { project, ep }) : null),
+        shots: () => (ep ? h(ShotsStage, { project, ep }) : null),
+        final: () => (ep ? h(FinalStage, { project, ep }) : null),
+      }[S.stage] || (() => null);
+      const saveLabel = S.conflict ? T('conflictTitle') : S.saving ? T('saving') : S.dirty ? T('unsaved') : T('saved');
+      const addEpisode = () => {
+        const ep0 = blankEpisode('第' + (project.episodes.length + 1) + '集');
+        mutate((p) => { p.episodes.push(ep0); });
+        S.episodeId = ep0.id;
+        S.stage = 'script';
+        emit();
+      };
+      const notices = h(React.Fragment, null,
+        S.conflict ? h('div', { className: 'sdp-banner' },
+          h('div', null, h('b', null, T('conflictTitle')), h('div', null, T('conflictBody'))),
+          h('div', { className: 'sdp-banner-actions' },
+            h(Btn, { tiny: true, onClick: () => { replaceProject(S.conflict.project); toast(T('synced')); } }, T('loadCloud')),
+            h(Btn, {
+              tiny: true, variant: 'primary',
+              onClick: async () => {
+                const rv = S.conflict.rev;
+                S.conflict = null; emit();
+                const r = await saveNow(rv);
+                if (r && !r.conflict) toast(T('saved'));
+              },
+            }, T('overwriteCloud')),
+          ),
+        ) : null,
+        hostNeedsRestart()
+          ? h('div', { className: 'sdp-banner' },
+            h('div', null, h('b', null, T('hostOldTitle')), h('div', null, T('hostOldBody'))),
+          )
+          : (!str(S.hostVersion) || hostSupportsVariants()
+            ? null
+            : h('div', { className: 'sdp-banner' },
+              h('div', null, h('b', null, T('hostVariantTitle')), h('div', null, T('hostVariantBody'))),
+            )),
+        S.help ? h('div', { className: 'sdp-help' },
+          h('div', { className: 'sdp-help-title' }, T('helpTitle')),
+          h('div', { className: 'sdp-help-body' }, T('helpBody')),
+        ) : null,
+      );
+      return h('div', { className: 'sdp-page' },
+        h('header', { className: 'sdp-top' },
+          h('div', { className: 'sdp-brand' },
+            h('div', { className: 'sdp-mark' }, h(MarkIcon, { size: 24 })),
+            h('div', { className: 'sdp-brandtext' },
+              h('div', { className: 'sdp-brandname' }, T('panel')),
+              h('div', { className: 'sdp-tagline' }, T('tagline')),
+            ),
+          ),
+          h('div', { className: 'sdp-sep' }),
+          h('button', { type: 'button', className: 'sdp-projectbtn', onClick: () => { S.modal = 'manage'; emit(); } },
+            h('span', { className: 'sdp-pname' }, project.name),
+            h('span', { className: 'sdp-caret' }, '▾'),
+          ),
+          h('div', { className: 'sdp-tabs', role: 'tablist', title: TF('episodeTabsHint', { n: 5 }) }, episodeTabWindow(project.episodes, S.episodeId).map((e) => h('button', {
+            key: e.id, type: 'button', role: 'tab', 'aria-selected': e.id === S.episodeId,
+            className: 'sdp-tab' + (e.id === S.episodeId ? ' is-active' : ''),
+            onClick: () => selectEpisode(e.id),
+          }, e.title))),
+          h('button', { type: 'button', className: 'sdp-tab is-add', onClick: addEpisode }, '+ ' + T('episode')),
+          h('div', { className: 'sdp-actions' },
+            h('span', { className: 'sdp-statusline' }, saveLabel),
+            h(Btn, { onClick: () => { S.modal = 'novel'; emit(); } }, T('novel')),
+            h(Btn, { onClick: () => { S.modal = 'settings'; emit(); loadSettings(); } }, T('settings')),
+            h(Btn, { onClick: () => { S.help = !S.help; emit(); } }, '?'),
+          ),
+        ),
+        h('div', { className: 'sdp-body' },
+          h(Rail, { project, ep }),
+          h('main', { className: 'sdp-main' + (S.stage === 'shots' && ep ? ' is-wide' : '') },
+            h('div', { className: 'sdp-inner' + (S.stage === 'shots' && ep ? ' is-wide' : '') },
+              S.stage === 'shots' && ep
+                ? h(ShotsWorkspace, { project, ep, notices })
+                : h(React.Fragment, null,
+                  notices,
+                  h(StageHead, { project, ep, stage: S.stage }),
+                  content(),
+                ),
+            ),
+          ),
+        ),
+        S.modal === 'settings' ? h(SettingsModal) : null,
+        S.modal === 'novel' ? h(NovelModal) : null,
+        S.modal === 'manage' ? h(ManageModal) : null,
+        S.modal === 'assetPick' ? h(AssetPickerModal) : null,
+        S.modal === 'variants' ? h(VariantModal) : null,
+        h(AssetEditorModal),
+        h(Lightbox),
+        S.toast ? h('div', { className: 'sdp-toast' }, S.toast) : null,
+      );
+    }
+
+    class PanelErrorBoundary extends React.Component {
+      constructor(props) { super(props); this.state = { err: null }; }
+      static getDerivedStateFromError(err) { return { err }; }
+      render() {
+        if (this.state.err) {
+          return h('div', { className: 'sdp-page', style: { padding: '28px' } },
+            h('div', { style: { fontFamily: 'var(--sdp-serif)', fontSize: '20px', marginBottom: '8px' } }, '短剧流水线渲染出错'),
+            h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: '12px', color: 'var(--sdp-ink2)' } }, String((this.state.err && this.state.err.stack) || this.state.err)),
+            h('button', { type: 'button', className: 'sdp-btn is-primary', style: { marginTop: '14px' }, onClick: () => this.setState({ err: null }) }, '重试'),
+          );
+        }
+        return this.props.children;
+      }
+    }
+    /** 集数页签只显示当前集前后各 2 集（最多 5 个）；集数不足时全显示。 */
+    function episodeTabWindow(episodes, activeId) {
+      const list = arr(episodes);
+      const size = 5;
+      if (list.length <= size) return list;
+      const found = list.findIndex((e) => e.id === activeId);
+      const idx = found >= 0 ? found : 0;
+      const from = Math.min(Math.max(0, idx - 2), list.length - size);
+      return list.slice(from, from + size);
+    }
+
+    function PanelRoot() { return h(PanelErrorBoundary, null, h(Page)); }
+
+    // ============================================================
+    // 插件入口
+    // ============================================================
+    return {
+      inject: ['slots', 'locale', 'sidebarRightTabs'],
+      apply(ctx) {
+        CTX = ctx;
+        ctx.effect(() => ctx.locale.register(NS, { zh: DICT_ZH, en: DICT_EN }), 'sdp: dictionaries');
+        ctx.effect(() => {
+          const el = document.createElement('style');
+          el.id = 'dsh-sdp-styles';
+          el.textContent = CSS + CSS_EXTRA + CSS_DSH;
+          document.head.appendChild(el);
+          return () => el.remove();
+        }, 'sdp: styles');
+        ctx.effect(() => ctx.locale.subscribe(() => emit()), 'sdp: locale');
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: PANEL_ID, order: 120, label: () => T('panel'), locale: NS,
+        }, PanelIcon));
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: PANEL_ID, locale: NS,
+        }, PanelRoot));
+        if (ctx.sidebarRightTabs && typeof ctx.sidebarRightTabs.register === 'function') {
+          ctx.effect(() => ctx.sidebarRightTabs.register({
+            id: PKG_ID, kind: PANEL_ID, multiple: false, title: () => T('panel'),
+            guide: [{ id: 'open', order: 40, title: () => T('panel'), description: () => T('guideDesc'), icon: PanelIcon }],
+          }), 'sdp: right-pane tab');
+        }
+        try {
+          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab', key: PKG_ID, locale: NS,
+          }, PanelRoot));
+          ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab.title', key: PKG_ID, locale: NS,
+          }, () => h('span', { style: { fontWeight: 600 } }, T('panel'))));
+        } catch { /* 旧 runner 没有右栏页签槽位 */ }
+        if (typeof window !== 'undefined' && window.__SDP_TEST__) {
+          window.__SDP_TEST_API__ = {
+            Page, PanelRoot, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
+            StageHead, Rail, checkStage, demoProject, currentEpisode, S, replaceProject, emit,
+            episodePlan, speechText, refreshJobs, assetBatchPlan, shotPromptText,
+            assetCodeMap, topAssets, libraryAssets, cardVariants, addVariantCard, isVariantAsset,
+            refGroup, nextRefIds, refAssetLabel, RefVariantPicker,
+            shotAspect, shotResolution, shotRefIds, shotVoiceIds, shotSpeech, SHOT_RATIOS, SHOT_RESOLUTIONS,
+            episodeTabWindow,
+          };
+        }
+      },
+    };
+  },
+});

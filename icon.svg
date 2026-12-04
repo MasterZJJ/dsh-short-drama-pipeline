@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Short drama pipeline">
+  <rect width="64" height="64" rx="15" fill="#c8442c"/>
+  <path d="M15 25h34v23a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V25Z" fill="#fff8f3"/>
+  <path d="M15 25l3.2-9.4a2 2 0 0 1 1.9-1.4h27.4a2 2 0 0 1 1.9 2.6L48 25H15Z" fill="#f6cabd"/>
+  <g fill="#c8442c">
+    <path d="M21.4 17.2h4.8l-2.2 5.6h-4.6l2-5.6Z"/>
+    <path d="M30.2 17.2h4.8l-2.2 5.6h-4.6l2-5.6Z"/>
+    <path d="M39 17.2h4.8l-2.2 5.6h-4.6l2-5.6Z"/>
+  </g>
+  <g stroke="#c8442c" stroke-width="2.4" stroke-linecap="round">
+    <path d="M21 35h12"/>
+    <path d="M21 42h22"/>
+    <path d="M21 49h8"/>
+  </g>
+  <circle cx="46" cy="34.5" r="4.6" fill="#c8442c"/>
+</svg>

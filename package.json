@@ -1,0 +1,49 @@
+{
+  "name": "@local/dsh-short-drama-pipeline",
+  "version": "0.30.2",
+  "private": true,
+  "type": "module",
+  "description": "短剧流水线 v5.0：项目级设定与资产 + 集级剧本/分镜段/成片；「导入小说」可直接调森林老李 H3（默认模型）生成剧本、设定、资产卡与分镜提示词并写入项目。分镜段提示词只有一条正文（videoPrompt，整段原样发给视频模型）；「六字段」编辑模块已移除，旧项目的六字段数据在读取时一次性折成正文。参考图按挂图顺序编号 <Picture N>（≤9），参考音色直接选（≤3，按 <Audio N>）；台词写在 <d>[Chinese] …</d> 里。视频直接在分镜段生成（接口协议可选 MiniMax H3 v2 原生协议，或 OpenAI 兼容的 task / sora）：可逐段生成，也可「一键生成全部」顺序跑、生成好一段自动切下一段，左栏显示已生成/生成中/失败、可清除视频后重生成；生成的视频自动进资产库「成片」。「生成片段」模块已移除，成片直接由分镜段合成（对白混音、SRT 字幕、响度归一）。分镜段页贴页三栏（左：分镜列表；中：仅选中段详情；右：生成视频/实时进度/成片预览）；界面按 DSH 设计语言重做（20/28 标题、layer-2 卡片 + 0.5px 描边、32px 控件、分段控件），颜色只取 DSH token，浅色/深色自动跟随；场景 / 道具 / 角色卡可挂「变体」弹窗（场景 = 同场景不同机位，道具 = 同一道具的不同角度与状态，角色 = 同一角色的表情 / 服装 / 角度；编号 角N / 变N，不进资产库主列表与资产闸门，删主卡一起删）；分镜段参考图按主体选：变体卡不单独占一格，带变体的主卡点开选「主体本身」或一张变体，chip 显示「主体 · 变体」，换图不跳号（0.26）；0.27 起时长 / 比例 / 分辨率直接排在段头右侧、跟标题同一行（点控件不收起片段，窄屏折行仍靠右）；0.28 起段头不再点一下收起 / 展开（正文常显），参考提示词框默认 22 行；0.29 起资产卡点「编辑」直接弹出 860px 编辑窗口（标题「编辑资产 · 图1 苏晚」、头部带状态与关闭、Esc 关闭、改动随输入自动保存），不再把卡片撑开；变体弹窗里的卡点编辑也走同一个窗口（列表先让位，关掉回到列表）；0.30 起资产库「全部」只列素材卡，成片（分镜视频的镜像）不进「全部」与计数，只在「成片」筛选里看（卡上只有播放器、编号、右上角删除与下载按钮，没有提示词行与编辑按钮，状态不再手改）",
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "plugin",
+    "short-drama",
+    "storyboard",
+    "h3",
+    "mini-max"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "store.js",
+    "api.js",
+    "render.js",
+    "h3.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "scripts/test-host.mjs",
+    "CHANGELOG.md",
+    "docs/*.md",
+    "scripts/test-client.mjs",
+    "scripts/theme-preview.mjs",
+    "scripts/package.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

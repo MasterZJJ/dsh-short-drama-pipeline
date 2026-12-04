@@ -1,0 +1,4 @@
+- insert:
+    - id: short-drama-pipeline
+      name: '@local/dsh-short-drama-pipeline'
+      config: {}
