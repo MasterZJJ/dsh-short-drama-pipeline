@@ -13,6 +13,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { PROMPT_KEYS, normalizeStylePresets } from './prompts.js';
 
 export const VERSION = 7;
 // final = 成片：分镜段直接生成的视频自动进这一类（0.14）。
@@ -124,6 +125,10 @@ const DEFAULT_SETTINGS = {
     loudness: -14, burnSubtitles: false,
     fontName: 'Noto Sans CJK SC', fontsDir: '/system/fonts',
   },
+  // 提示词设置（0.31）：留空 = 用 prompts.js 里的内置默认，所以这里默认全是空串。
+  prompts: PROMPT_KEYS.reduce((acc, k) => { acc[k] = ''; return acc; }, {}),
+  // 画风预设（0.33）：空 = 用 prompts.js 里的内置那一组；用户改过就整组存这里。
+  styles: { presets: [] },
 };
 
 // 设置分区字段白名单：text 原样字符串，num 数值，bool 布尔
@@ -136,6 +141,8 @@ const SETTINGS_SPEC = {
     text: ['ffmpeg', 'ffprobe', 'fontName', 'fontsDir'],
     num: ['height', 'fps', 'loudness'], bool: ['burnSubtitles'],
   },
+  prompts: { text: PROMPT_KEYS.slice(), num: [], bool: [] },
+  styles: { text: [], num: [], bool: [] },
 };
 
 export function now() { return Date.now(); }
@@ -1085,6 +1092,8 @@ export function createStore(root) {
       spec.text.forEach((f) => { pub[f] = str(sec[f]); });
       spec.num.forEach((f) => { pub[f] = num(sec[f], DEFAULT_SETTINGS[k][f]); });
       spec.bool.forEach((f) => { pub[f] = !!sec[f]; });
+      // 画风预设是数组，不能按 text/num/bool 走：清洗后原样给前端。
+      if (k === 'styles') pub.presets = normalizeStylePresets(sec.presets);
       pub.keySet = !!str(sec.apiKey);
       out[k] = pub;
     });
@@ -1116,6 +1125,10 @@ export function createStore(root) {
       spec.bool.forEach((f) => {
         if (typeof incoming[f] === 'boolean') next[k][f] = incoming[f];
       });
+      // 画风预设：整组替换（顺序就是下拉里的顺序）；空数组 = 用回内置那一组。
+      if (k === 'styles' && Array.isArray(incoming.presets)) {
+        next.styles.presets = normalizeStylePresets(incoming.presets);
+      }
       if (typeof incoming.apiKey === 'string' && incoming.apiKey.trim()) next[k].apiKey = incoming.apiKey.trim();
       if (incoming.clearKey === true) next[k].apiKey = '';
     });
@@ -1182,11 +1195,17 @@ export function createStore(root) {
     const text = str(opts && opts.text);
     const title = str(opts && opts.title) || '未命名小说';
     const createEpisodes = opts && opts.createEpisodes !== false;
+    // 导入时顺手定画风 / 画幅（0.33）：选了才写，没选就不动项目里已有的值。
+    // 画风就是设定集的视觉总锚（bible.styleAnchor），不再另存一份。
+    const style = str(opts && opts.style).trim();
+    const aspect = SHOT_RATIOS.indexOf(str(opts && opts.aspect)) >= 0 ? str(opts.aspect) : '';
     const chapters = splitChapters(text, title);
     if (!chapters.length) throw new Error('小说正文为空');
     let created = 0;
     const project = await mutateProject(id, (p) => {
       p.novel = { title, importedAt: now(), chapters };
+      if (style) p.bible.styleAnchor = style;
+      if (aspect) p.brief.aspect = aspect;
       if (!createEpisodes) return;
       // 第一集若还是空白占位，直接复用为第 1 章，避免多出一个空集
       let placeholder = p.episodes.find((e) => e.chapterIndex == null && !e.script.scenes.length && !e.shots.length && !e.clips.length);

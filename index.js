@@ -16,14 +16,20 @@ import {
   now, uid, str, arr, num, round1,
   shotSpeechText, estimateSpeechSeconds, timelinePlan, buildSrt, renderFrame,
 } from './store.js';
-import { generateImage, generateVideo, synthesizeSpeech, fillPrompt, buildFillPrompt, imageSizeForAspect } from './api.js';
+import { generateImage, generateVideo, synthesizeSpeech, fillPrompt, imageSizeForAspect } from './api.js';
+import {
+  PROMPT_KEYS, PROMPT_VARS, BUILTIN_PROMPTS, buildAssetPrompt,
+  customPrompt, promptFor, renderTemplate,
+  BUILTIN_STYLES, stylePresetsOf, styleById,
+} from './prompts.js';
 import { renderMovie, probeMedia, checkTools } from './render.js';
 import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson } from './h3.js';
+import { runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL } from './autofill.js';
 
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.30.2';
+const VERSION = '0.34.1';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -705,7 +711,7 @@ async function askDefaultModel(ctx, { system, promptFor, image, maxTokens, reaso
   // temperature / maxTokens 必须进 prepared config：call.stream() 会逐字段比对，流式参数再改就报
   // “prepared LLM call config changed before adapter dispatch”。
   const prepared = {
-    provider: svc.sel.provider, model: svc.sel.model, maxTokens: Math.max(64, num(maxTokens, 700)), temperature: num(temperature, 0.4),
+    provider: svc.sel.provider, model: svc.sel.model, maxTokens: Math.max(64, num(maxTokens, 16000)), temperature: num(temperature, 0.4),
   };
   // H3 的 JSON 调用关掉思考链：deepseek-flash 这类模型会把 6000 token 全用在推理上，
   // 正文一个字都不剩，适配器只报「默认模型没有返回文本」。
@@ -728,7 +734,7 @@ async function askDefaultModel(ctx, { system, promptFor, image, maxTokens, reaso
   const out = text.trim();
   if (!out) {
     throw new Error(finishKind === 'max-tokens'
-      ? '默认模型把 ' + num(maxTokens, 0) + ' 个输出 token 用完了，没有留下正文（finish: max-tokens）'
+      ? '默认模型把 ' + num(prepared.maxTokens, 0) + ' 个输出 token 用完了，没有留下正文（finish: max-tokens）'
       : '默认模型没有返回文本' + (finishKind ? '（finish: ' + finishKind + '）' : ''));
   }
   return { text: out, usedImage };
@@ -747,7 +753,7 @@ async function translatePromptText(ctx, { text, target }) {
     ? 'You are a professional translator for AI video-generation prompts. Translate the user text into natural, precise English. Preserve line breaks and all control tokens exactly: <Picture N>, <Subject N>, <Audio N>, <d>…</d>, time codes, numbers and camera terms. Keep character and place names consistent (pinyin is fine). Do not add explanations, notes, quotes or Markdown fences. Output only the translated prompt.'
     : 'You are a professional translator for AI video-generation prompts. Translate the user text into natural, precise Simplified Chinese. Preserve line breaks and all control tokens exactly: <Picture N>, <Subject N>, <Audio N>, <d>…</d>, time codes, numbers and camera terms. Keep character and place names consistent. Do not add explanations, notes, quotes or Markdown fences. Output only the translated prompt.';
   const promptFor = () => (toEn ? 'Translate this prompt into English:\n\n' : 'Translate this prompt into Simplified Chinese:\n\n') + input;
-  const r = await askDefaultModel(ctx, { system, promptFor, maxTokens: 2400 });
+  const r = await askDefaultModel(ctx, { system, promptFor, maxTokens: 16000 });
   if (!r) throw new Error('AI 翻译需要 DSH 默认模型：请先在宿主里选择一个默认模型；译文只显示，不会覆盖原文');
   const out = String(r.text || '')
     .replace(/^```[a-z]*\s*/i, '')
@@ -755,6 +761,32 @@ async function translatePromptText(ctx, { text, target }) {
     .trim();
   if (!out) throw new Error('默认模型没有返回译文');
   return { text: out, target: toEn ? 'en' : 'zh' };
+}
+
+/**
+ * 分镜段「AI 优化」：按「提示词设置 → 分镜优化」的模板重写一条参考提示词。
+ * 只返回文本，写回由用户点「应用」决定（和 AI 翻译同一条口径：不直接覆盖原文）。
+ * 模板在宿主侧渲染：{{title}} / {{duration}} / {{aspect}} / {{refs}} / {{voices}} / {{maxWords}}；
+ * 原文作为 user 消息单独附上，所以模板里不用再写一遍。
+ */
+async function optimizePromptText(ctx, { text, settings, vars }) {
+  const input = str(text).trim();
+  if (!input) throw new Error('参考提示词为空，没有可优化的内容');
+  if (input.length > 8000) throw new Error('参考提示词太长（上限 8000 字），先精简再优化');
+  const tpl = promptFor(settings || {}, 'shotOptimize');
+  const system = renderTemplate(tpl, Object.assign({ maxWords: 220 }, vars || {}));
+  const userText = '参考提示词原文（只改写法：不换戏、不加人物、不改台词、不改 <Picture N> 的对应关系）：\n\n' + input;
+  const r = await askDefaultModel(ctx, {
+    system, promptFor: () => userText, maxTokens: 16000, temperature: 0.5,
+  });
+  if (!r) throw new Error('AI 优化需要 DSH 默认模型：请先在宿主里选择一个默认模型');
+  const out = String(r.text || '')
+    .replace(/^```[a-z]*\s*/i, '')
+    .replace(/```\s*$/, '')
+    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .trim();
+  if (!out) throw new Error('默认模型没有返回优化稿');
+  return { text: out };
 }
 
 
@@ -887,8 +919,10 @@ async function audioSameAsBefore(store, projectId, oldFile, buffer) {
 }
 
 
-const FILL_SYSTEM = 'You write production-ready prompts for a Chinese short-drama pipeline. Follow the user rules exactly and answer with the prompt text only. No quotes, no markdown, no explanation.';
-
+/**
+ * 资产补词：system 由「通用指令 + 分类型规则 + 上下文行」拼成，前两段用户可以在
+ * 「提示词设置 → 资产库」里改（0.31）；没有自定义时用 prompts.js 的内置默认。
+ */
 async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) {
   const settings = await store.getSettings();
   const project = await store.readProject(projectId);
@@ -916,14 +950,18 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
       const caps = await askModel.capability();
       if (caps.ok) {
         const res = await askModel.complete({
-          system: FILL_SYSTEM,
+          // 宿主默认模型这条路的 system 只放一句口径（正文在 promptFor 里），
+          // 用户改了「通用指令」就把那一段顶上去；没改沿用原来这句。
+          system: customPrompt(settings, 'assetSystem')
+            || 'You write production-ready prompts for a Chinese short-drama pipeline. Follow the user rules exactly and answer with the prompt text only. No quotes, no markdown, no explanation.',
           image: (imageBuffer && caps.image)
             ? { buffer: imageBuffer, mime: imageMime, name: (name || 'reference') + '-' + assetId }
             : null,
-          promptFor: (hasImage) => buildFillPrompt({
-            kind: asset.kind, name, desc, styleAnchor, projectName: project.name, hasImage,
+          maxTokens: 16000,
+          promptFor: (hasImage) => buildAssetPrompt({
+            settings, kind: asset.kind, name, desc, styleAnchor, projectName: project.name, hasImage,
             draft: str(asset.prompt).trim(),
-          }),
+          }).system,
         });
         if (res && res.text) { text = res.text; usedImage = !!res.usedImage; }
       }
@@ -972,7 +1010,7 @@ function projectText(project) {
   L.push('类型 / 观众 / 情绪：' + [project.brief.genre, project.brief.audience, project.brief.tone].map((x) => x || '—').join(' / '));
   L.push('画幅 / 目标时长：' + project.brief.aspect + ' / ' + project.brief.targetDuration + ' 秒');
   L.push('世界观：' + truncate(project.bible.worldview, 400));
-  L.push('风格锚：' + (project.bible.styleAnchor || '—'));
+  L.push('画风 / 风格锚：' + (project.bible.styleAnchor || '—'));
   L.push('角色（' + project.bible.characters.length + '）：');
   project.bible.characters.forEach((x) => L.push('  - [' + x.id + '] ' + (x.name || '未命名') + ' — ' + truncate(x.desc, 200)));
   L.push('场景（' + project.bible.scenes.length + '）：');
@@ -1254,6 +1292,11 @@ export function apply(ctx) {
     if (job.kind === 'h3') {
       return '漫剧老李：生成 ' + num(r.episodes, 0) + ' 集 / ' + num(r.shots, 0) + ' 段';
     }
+    if (job.kind === 'autofill') {
+      const done = arr(r.done).map((x) => x.label).join('、');
+      return '自动完善：完成 ' + arr(r.done).length + ' 步' + (done ? '（' + done + '）' : '')
+        + (arr(r.failed).length ? '；失败 ' + arr(r.failed).map((f) => f.label + ' — ' + f.message).join('；') : '');
+    }
     if (job.kind === 'final') {
       return '成片：' + (r.file || '') + ' · ' + (r.duration || 0) + ' 秒'
         + (r.srt ? '｜字幕 ' + r.srt + (r.burned ? '（已烧录）' : '（外挂）') : '')
@@ -1315,14 +1358,55 @@ export function apply(ctx) {
       return { ok: true };
     },
     async novelImport(args) {
+      // 导入时选的画风 / 画幅（0.33）：画风按预设 id 取正文，也接受直接传一段描述。
+      const settings = await store.getSettings();
+      const preset = styleById(stylePresetsOf(settings), str(args && args.styleId));
+      const style = str(args && args.style).trim() || (preset ? preset.prompt : '');
       const r = await store.importNovel(str(args && args.id), {
         text: str(args && args.text), title: str(args && args.title), createEpisodes: args && args.createEpisodes !== false,
+        aspect: str(args && args.aspect),
+        style,
       });
-      return { project: r.project, chapters: r.chapters, created: r.created };
+      const projectId = str(args && args.id);
+      const stages = normalizeStages(args && args.stages);
+      let job = null;
+      if (stages.length) {
+        // 导入和分章先落盘；自动完善放后台任务，HTTP 立刻返回，前端轮询 job 进度。
+        job = startJob('autofill', { projectId, episodeId: str(args && args.episodeId), targetId: '' },
+          (j) => runAutoFill(store, {
+            projectId,
+            episodeId: str(args && args.episodeId),
+            stages,
+            scope: str(args && args.scope) || 'all',
+            askModel,
+            job: j,
+          }));
+      }
+      return { project: r.project, chapters: r.chapters, created: r.created, job: job ? publicJob(job) : null };
+    },
+    async autoFill(args) {
+      const projectId = str(args && args.projectId);
+      const project = await store.readProject(projectId);
+      if (!project) throw new Error('项目不存在');
+      const stages = normalizeStages(args && args.stages);
+      if (!stages.length) throw new Error('没有选择要完善的阶段');
+      const job = startJob('autofill', { projectId, episodeId: str(args && args.episodeId), targetId: '' },
+        (j) => runAutoFill(store, {
+          projectId,
+          episodeId: str(args && args.episodeId),
+          stages,
+          scope: str(args && args.scope) || 'all',
+          askModel,
+          job: j,
+        }));
+      return { job: publicJob(job) };
     },
     async h3Info() {
       const cap = await defaultModelCapability(ctx);
-      const out = { model: cap.ok, route: cap.route || '', skill: false, name: H3_SKILL_NAME, error: '' };
+      const out = {
+        model: cap.ok, route: cap.route || '', skill: false, name: H3_SKILL_NAME, error: '',
+        autofill: { stages: AUTOFILL_STAGES, labels: AUTOFILL_STAGE_LABEL },
+      };
       try {
         await loadH3Skill(ctx, resolveCwd(ctx));
         out.skill = true;
@@ -1378,6 +1462,50 @@ export function apply(ctx) {
     },
     async translatePrompt(args) {
       return translatePromptText(ctx, { text: str(args && args.text), target: str(args && args.target) });
+    },
+    async promptsGet() {
+      const settings = await store.getSettings();
+      const pub = store.publicSettings(settings);
+      return {
+        prompts: pub.prompts || {},
+        defaults: BUILTIN_PROMPTS,
+        placeholders: PROMPT_VARS,
+        keys: PROMPT_KEYS,
+      };
+    },
+    /** 画风预设（0.33）：预设组 + 内置那一组，导入小说与立项的画风下拉都用它。 */
+    async stylesGet() {
+      const settings = await store.getSettings();
+      return { presets: stylePresetsOf(settings), defaults: BUILTIN_STYLES };
+    },
+    /** 整组保存画风；传空数组 = 用回内置那一组。 */
+    async stylesSave(args) {
+      const presets = Array.isArray(args && args.presets) ? args.presets : [];
+      const settings = await store.saveSettings({ styles: { presets } });
+      return { presets: stylePresetsOf(settings), defaults: BUILTIN_STYLES };
+    },
+    async optimizePrompt(args) {
+      const settings = await store.getSettings();
+      const projectId = str(args && args.projectId);
+      const project = projectId ? await store.readProject(projectId) : null;
+      const ep = project ? currentEpisode(project, str(args && args.episodeId)) : null;
+      const shot = ep ? findShot(ep, str(args && args.shotId)) : null;
+      const refCount = shot
+        ? (arr(shot.refIds).length || (arr(shot.storyboardIds).length + arr(shot.assetIds).length))
+        : '';
+      const voiceCount = shot ? (arr(shot.voiceIds).length || (shot.voiceId ? 1 : 0)) : '';
+      return optimizePromptText(ctx, {
+        text: str(args && args.text),
+        settings,
+        vars: {
+          title: shot ? str(shot.title) : '',
+          duration: shot ? num(shot.duration, 0) : '',
+          aspect: shot ? (str(shot.aspect) || str(project && project.brief && project.brief.aspect)) : '',
+          refs: refCount,
+          voices: voiceCount,
+          episode: ep ? str(ep.title) : '',
+        },
+      });
     },
     async assetRefDelete(args) {
       const projectId = str(args && args.projectId);
@@ -1765,7 +1893,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_update_project',
-      description: '更新项目级内容（立项 / 设定集）。设定集数组按 id 或同名更新，不传的条目保留；新增条目不写 id。要删条目用 removeBible 传 id。',
+      description: '更新项目级内容（立项 / 设定集）。设定集数组按 id 或同名更新，不传的条目保留；新增条目不写 id。要删条目用 removeBible 传 id。注意「画风」就是设定集的视觉总锚 bible.styleAnchor，只有这一个字段，没有独立的 brief 画风。',
       parameters: {
         type: 'object',
         properties: {
@@ -1783,7 +1911,7 @@ export function apply(ctx) {
           bible: {
             type: 'object',
             properties: {
-              worldview: { type: 'string' }, styleAnchor: { type: 'string' },
+              worldview: { type: 'string' }, styleAnchor: { type: 'string', description: '视觉总锚，也就是立项里的「画风」：色调 / 光线 / 质感 / 镜头语言' },
               characters: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, desc: { type: 'string' } }, additionalProperties: false } },
               scenes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, desc: { type: 'string' } }, additionalProperties: false } },
               props: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, desc: { type: 'string' } }, additionalProperties: false } },
@@ -2185,12 +2313,15 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_import_novel',
-      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集，剧本里放整章正文作为第一场（之后可再拆多场）。',
+      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集，剧本里放整章正文作为第一场（之后可再拆多场）。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。',
       parameters: {
         type: 'object',
         properties: {
           projectId: { type: 'string' }, text: { type: 'string' }, title: { type: 'string' },
           createEpisodes: { type: 'boolean' },
+          styleId: { type: 'string', description: '画风预设 id（提示词设置 → 画风）；选中后写进设定集视觉总锚 bible.styleAnchor' },
+          style: { type: 'string', description: '直接给一段画风描述（覆盖 styleId 的正文）' },
+          aspect: { type: 'string', enum: SHOT_RATIOS, description: '交付画幅（9:16 / 16:9 / 1:1 …），写进立项' },
         },
         required: ['projectId', 'text'], additionalProperties: false,
       },
@@ -2198,13 +2329,71 @@ export function apply(ctx) {
       timeoutMs: 60000,
       async execute(args) {
         try {
+          const settings = await store.getSettings();
+          const preset = styleById(stylePresetsOf(settings), str(args.styleId));
           const r = await store.importNovel(str(args.projectId), {
             text: str(args.text), title: str(args.title), createEpisodes: args.createEpisodes !== false,
+            aspect: str(args.aspect),
+            style: str(args.style).trim() || (preset ? preset.prompt : ''),
           });
           const lines = r.chapters.map((c) => '- 第' + c.index + '章 ' + c.title + '（' + c.chars + ' 字）');
           return {
             ok: true, created: r.created, chapters: r.chapters.length,
             text: '✅ 已导入 ' + r.chapters.length + ' 章，新建 ' + r.created + ' 集：\n' + lines.join('\n') + '\n\n' + projectText(r.project),
+          };
+        } catch (e) { return FAIL(e); }
+      },
+    },
+    {
+      name: 'sdp_autofill',
+      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 六步全跑；只传其中几项（如 ["brief"]）就只改那几步。资产库阶段只补文字提示词，不自动出图。默认等任务跑完返回；wait:false 只排队。',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' },
+          episodeId: { type: 'string', description: '只处理这一集（分场剧本 / 分镜段 / 分镜完善 用）' },
+          stages: {
+            type: 'array', items: { type: 'string', enum: AUTOFILL_STAGES },
+            description: '要完善的阶段；不传 = 全部六步',
+          },
+          scope: { type: 'string', enum: ['all', 'first'], description: '全部集 / 只第 1 集' },
+          wait: { type: 'boolean', description: '默认 true 等完成；false 立刻返回 jobId' },
+          timeoutSec: { type: 'number', description: '等待上限，默认 600 秒' },
+        },
+        required: ['projectId'], additionalProperties: false,
+      },
+      output: out({ jobId: { type: 'string' } }),
+      timeoutMs: 900000,
+      async execute(args) {
+        try {
+          const projectId = str(args.projectId);
+          const project = await store.readProject(projectId);
+          if (!project) throw new Error('项目不存在');
+          const stages = normalizeStages(args.stages && args.stages.length ? args.stages : AUTOFILL_STAGES);
+          if (!stages.length) throw new Error('没有选择要完善的阶段');
+          const job = startJob('autofill', { projectId, episodeId: str(args.episodeId), targetId: '' },
+            (j) => runAutoFill(store, {
+              projectId,
+              episodeId: str(args.episodeId),
+              stages,
+              scope: str(args.scope) || 'all',
+              askModel,
+              job: j,
+            }));
+          if (args.wait === false) {
+            return { ok: true, jobId: job.id, text: '⏳ 已开始自动完善（job=' + job.id + '）：' + stages.map((s) => AUTOFILL_STAGE_LABEL[s]).join(' → ') };
+          }
+          const done = await waitJob(job, Math.max(1000, num(args.timeoutSec, 600)) * 1000);
+          if (done.status === 'failed') return { ok: false, jobId: job.id, text: '❌ 自动完善失败：' + done.error };
+          if (done.status === 'running') {
+            return { ok: true, jobId: job.id, text: '⏳ 仍在处理（' + Math.round(num(done.progress, 0) * 100) + '%）：' + done.message + '（job=' + job.id + '）' };
+          }
+          const r = done.result || {};
+          const lines = arr(r.done).map((d) => '✅ ' + d.label + '：' + d.detail);
+          arr(r.failed).forEach((f) => lines.push('❌ ' + f.label + '：' + f.message));
+          return {
+            ok: true, jobId: job.id,
+            text: '自动完善完成：\n' + lines.join('\n') + '\n\n' + projectText(r.project),
           };
         } catch (e) { return FAIL(e); }
       },
@@ -2425,6 +2614,76 @@ export function apply(ctx) {
             ? '🎞 ffmpeg / ffprobe 可用'
             : '⚠️ ffmpeg / ffprobe 不可用：' + truncate((tools.ffmpeg.error || tools.ffprobe.error || '未知'), 160);
           return { ok: true, text: statusText(p, str(args.episodeId)) + '\n' + renderLine };
+        } catch (e) { return FAIL(e); }
+      },
+    },
+    {
+      name: 'sdp_prompts',
+      description: '提示词设置（短剧流水线的自定义提示词模板）。key：brief 立项 / bible 设定资产 / script 剧本 / shots 分镜 / shotOptimize 分镜优化 / assetSystem 资产通用指令 / assetCharacter 角色 / assetScene 场景 / assetProp 道具 / assetStoryboard 分镜图 / assetVoice 音色 / assetVariant 变体与角度 / assetOther 其它。action=get 读当前值（空字符串 = 用内置默认，返回里同时给出内置文本对照）；action=list 列出全部键、内置默认、可用变量与「画风预设」清单；action=set 写 key=text（text 传空 = 清空、用回内置）；action=reset 等于 set 成空。asset* 与 shotOptimize 由插件自己直接用（资产库补提示词 / 分镜段 AI 优化）；brief / bible / script / shots 由你（agent）在写立项、设定、剧本、分镜前读取并照着写——用户说「按我的剧本提示词写」时，先 get 再动笔。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['get', 'list', 'set', 'reset'] },
+          key: { type: 'string' },
+          text: { type: 'string' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: out({}),
+      timeoutMs: 20000,
+      async execute(args) {
+        try {
+          const action = str(args && args.action) || 'get';
+          const key = str(args && args.key);
+          const settings = await store.getSettings();
+          if (action === 'list') {
+            const lines = ['## 提示词键（空 = 用内置默认）'];
+            PROMPT_KEYS.forEach((k) => {
+              const custom = customPrompt(settings, k);
+              const first = String(BUILTIN_PROMPTS[k] || '').split('\n')[0];
+              const vars = arr(PROMPT_VARS[k]);
+              lines.push('- ' + k + '（' + (custom ? '已自定义 ' + custom.length + ' 字' : '内置默认') + '）'
+                + (vars.length ? ' 变量：' + vars.map((v) => '{{' + v + '}}').join(' ') : '')
+                + '\n  内置：' + truncate(first, 120));
+            });
+            lines.push('', 'plugin 直接用：asset* / shotOptimize；agent 用：brief / bible / script / shots。');
+            lines.push('', '## 画风预设（提示词设置 → 画风；导入小说 / 立项的下拉用它）');
+            stylePresetsOf(settings).forEach((s) => {
+              lines.push('- ' + s.id + ' · ' + s.name + '：' + truncate(s.prompt, 90));
+            });
+            lines.push('选中后写进设定集的视觉总锚（= 立项里的「画风」）：sdp_update_project 的 bible.styleAnchor；导入时也可以直接传 styleId 给 sdp_import_novel。');
+            return { ok: true, text: lines.join('\n') };
+          }
+          if (action === 'get' || action === 'reset') {
+            const keys = key ? [key] : PROMPT_KEYS;
+            if (key && PROMPT_KEYS.indexOf(key) < 0) throw new Error('未知提示词键：' + key + '（可用：' + PROMPT_KEYS.join(' / ') + '）');
+            if (action === 'reset') {
+              await store.saveSettings({ prompts: { [key]: '' } });
+              return { ok: true, text: '✅ 已清空 ' + key + '，回到内置默认' };
+            }
+            const lines = [];
+            keys.forEach((k) => {
+              const custom = customPrompt(settings, k);
+              lines.push('## ' + k + (custom ? '（自定义）' : '（内置默认，留空）'));
+              lines.push(custom || str(BUILTIN_PROMPTS[k]));
+              const vars = arr(PROMPT_VARS[k]);
+              if (vars.length) lines.push('变量：' + vars.map((v) => '{{' + v + '}}').join(' '));
+              lines.push('');
+            });
+            return { ok: true, text: lines.join('\n').trim() };
+          }
+          if (action === 'set') {
+            if (PROMPT_KEYS.indexOf(key) < 0) throw new Error('未知提示词键：' + key + '（可用：' + PROMPT_KEYS.join(' / ') + '）');
+            const text = str(args && args.text);
+            const saved = await store.saveSettings({ prompts: { [key]: text } });
+            return {
+              ok: true,
+              text: '✅ 已' + (text.trim() ? '更新' : '清空') + ' ' + key + (text.trim() ? '（' + text.trim().length + ' 字）' : '，回到内置默认')
+                + '\n已存：' + truncate(str(saved.prompts && saved.prompts[key]) || '（内置默认）', 160),
+            };
+          }
+          throw new Error('未知 action：' + action + '（可用 get / list / set / reset）');
         } catch (e) { return FAIL(e); }
       },
     },

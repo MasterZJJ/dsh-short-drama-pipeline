@@ -1,0 +1,264 @@
+/**
+ * 提示词设置（0.31）：用户可改的提示词模板，全部集中在 settings.json 的 prompts 分区。
+ *
+ * 两类消费者：
+ *   1. 插件自己直接用：资产库「补提示词」（assetSystem + asset<Kind>）、分镜段「AI 优化」（shotOptimize）；
+ *   2. agent 读取后照着写：立项 / 设定资产 / 剧本 / 分镜（工具 sdp_prompts）。
+ *
+ * 约定：模板留空 = 用内置默认（本文件的 BUILTIN_PROMPTS），所以设置文件里只存用户真正改过的那几条。
+ * 变量一律双大括号 {{name}}：单大括号在「只输出 JSON」这类模板里到处都是，不能当变量。
+ * 本文件不 import 任何模块（api.js / store.js / index.js 都要用它，避免环）。
+ */
+
+const str = (v) => (typeof v === 'string' ? v : (v == null ? '' : String(v)));
+const arr = (v) => (Array.isArray(v) ? v : []);
+
+/** 设置里的提示词键：顺序 = 弹窗里的标签顺序（资产库的分类型排在最后）。 */
+export const PROMPT_KEYS = [
+  'brief', 'bible', 'script', 'shots', 'shotOptimize',
+  'assetSystem', 'assetCharacter', 'assetScene', 'assetProp', 'assetStoryboard', 'assetVoice', 'assetVariant', 'assetOther',
+];
+
+/** 资产卡的提示词键：与 store 的资产类型一一对应（变体 / 角度复用主卡类型的键）。 */
+export const ASSET_PROMPT_KINDS = [
+  'character', 'scene', 'prop', 'storyboard', 'voice', 'variant', 'other',
+];
+
+/** 每类资产用哪条自定义规则；'angle' 是 0.23 的旧名，和变体共用一条。 */
+export function assetPromptKey(kind) {
+  const k = str(kind) === 'variant' || str(kind) === 'angle' ? 'variant' : str(kind);
+  return ASSET_PROMPT_KINDS.indexOf(k) >= 0 ? 'asset' + k.charAt(0).toUpperCase() + k.slice(1) : 'assetOther';
+}
+
+export const BUILTIN_PROMPTS = {
+  brief: [
+    '你是短剧的立项策划，负责把一句话梗概写到位。',
+    '只输出 JSON：{"logline":"","genre":"","audience":"","tone":"","notes":""}，不要代码块、不要解释。',
+    'logline 不超过 45 字，必须写清「谁 + 在什么处境下 + 想要什么 + 被什么挡住 + 最后付出什么代价」；不写剧名、不写宣传语、不写「本剧讲述」。',
+    'genre 用「题材 · 子类型」两段式（例：都市悬疑 · 亲情）。',
+    'audience 写人群 + 观看场景（例：18-35 女性，通勤碎片时间）。',
+    'tone 写情绪曲线（例：克制、发冷，最后一口气热起来）。',
+    'notes 写创作意图与禁区（例：全片不出现鬼，恐惧来自「太像真的」）。',
+    '已知信息：项目名 {{projectName}}；已有梗概 {{logline}}；类型 {{genre}}；受众 {{audience}}；情绪 {{tone}}；备注 {{notes}}；画幅 {{aspect}}；单集目标时长 {{targetDuration}} 秒。',
+  ].join('\n'),
+
+  bible: [
+    '你是短剧的设定集编辑：把剧本里的人、景、物、声音拆成可复用的设定条目，供后面所有生图与配音使用。',
+    '只输出 JSON：{"worldview":"","styleAnchor":"","characters":[{"name":"","desc":""}],"scenes":[{"name":"","desc":""}],"props":[{"name":"","desc":""}],"voices":[{"name":"","gender":"male|female|neutral","desc":"","ttsText":""}]}，不要代码块、不要解释。',
+    '规则：',
+    '- characters.desc 只写可见外观：年龄 / 发型 / 面部标记 / 服装 / 体型 / 常见姿态；不写性格、不写背景故事。',
+    '- scenes.desc 写空间类型、3-5 件固定物、光源位置与方向、出入口、时代锚；不写人物。',
+    '- props.desc 写材质、尺寸参照、颜色纹理、新旧状态、关键特征。',
+    '- voices.desc 写六维音色：性别 / 音高 / 音质 / 语速 / 气口 / 年龄感 / 口音；ttsText 是 8-12 字中性试听句。',
+    '- styleAnchor 是全片视觉总锚：一段简短描述、不超过 200 字（可写色调、光线、质感、镜头语言、时代感），后面每一条生图提示词都要服从它。',
+    '- styleAnchor：已有总锚写了画风就沿用它，不要换成另一种风格；空着再自定。',
+    '已知：项目名 {{projectName}}；梗概 {{logline}}；类型 {{genre}}；已有总锚 {{styleAnchor}}。',
+  ].join('\n'),
+
+  script: [
+    '你是短剧的分场编剧：把这一集写成可直接拍摄的分场文本，后面分镜只做「把文字变成镜头」。',
+    '只输出 JSON：{"scenes":[{"heading":"第1场 夜·出租屋玄关","body":""}]}，不要代码块、不要解释。',
+    '规则：',
+    '- heading 固定写成「第N场 时间·地点」，地点用设定集里的场景名。',
+    '- body 写清：这一场谁要什么、被什么挡住、空间与站位、入场与出场状态；台词逐句写，每句后面缀上情绪与发声方式、再缀神态与动作。',
+    '- 一场一个目的；超过 12 行的场要拆成两场。',
+    '- 不写镜头语言（景别 / 运镜 / 焦段），那是分镜的事。',
+    '已知：项目 {{projectName}}；本集 {{episodeTitle}}；立项 {{logline}}；视觉总锚 {{styleAnchor}}；可用素材 {{assets}}；参考章节 {{chapterTitle}}：{{chapterText}}',
+  ].join('\n'),
+
+  shots: [
+    '你是短剧的分镜师：把一个场的分场文本拆成分镜段，每段写一条能直接发给 MiniMax H3 的参考提示词。',
+    '只输出 JSON：{"shots":[{"title":"","duration":8,"videoPrompt":"","refs":["图1"],"voices":["声1"]}]}，不要代码块、不要解释。',
+    '规则：',
+    '- 每段 4-10 秒；一段只做一件事（一个动作 + 一个反应），不要在一段里跨场景。',
+    '- videoPrompt 就是提示词正文：参考图按顺序写成 <Picture N>（N = refs 里的「图N」顺序），参考音色写成 <Audio N>。',
+    '- videoPrompt 里写清景别 / 机位高度与角度 / 运镜 / 光位 / 主体动作 / 环境声；台词写在 <d>[Chinese] 台词</d> 里，并且和 refs、voices 对得上。',
+    '- 全片画风（视觉总锚）是「{{styleAnchor}}」：每段的色调、光线与质感都要服从它，不要一段一个风格。',
+    '- 不写「六字段」小标题、不写解释、不写 markdown；不需要的参考图就不要写 <Picture N>。',
+    '已知：本集 {{episodeTitle}}；这一场 {{sceneHeading}}：{{sceneBody}}；画幅 {{aspect}}；可用素材 {{assets}}；可用音色 {{voices}}。',
+  ].join('\n'),
+
+  shotOptimize: [
+    'You are a senior shot-prompt editor for MiniMax H3 reference-image video generation.',
+    'Rewrite the prompt the user gives you so that it shoots better. Keep every fact: same subjects, same action, same space, same light, same dialogue, same <Picture N> / <Subject N> / <Audio N> mapping, same language as the original.',
+    'Rules:',
+    '- Camera first: framing, height and angle, lens, movement, duration. Then blocking, then light, then props, then sound.',
+    '- Make each action physically visible; if the shot has more than one beat, time-code it (At 00:03.500, ...).',
+    '- Keep dialogue inside <d>[Chinese] ...</d>: do not translate it, do not add lines the user did not write.',
+    '- Do not add characters, props, locations or story beats. Do not introduce <Picture N> or <Audio N> the original did not use.',
+    '- Keep the original line structure; one paragraph is fine. At most {{maxWords}} words.',
+    'Output only the rewritten prompt text. No quotes, no markdown fence, no explanation.',
+    'Shot: {{title}} · {{duration}}s · {{aspect}} · 参考图 {{refs}} 张 · 音色 {{voices}} 个',
+  ].join('\n'),
+
+  assetSystem: [
+    'You are a prompt engineer for a Chinese short-drama production pipeline using MiniMax H3 reference images.',
+    'Return ONLY the prompt text. No quotes, no markdown fence, no explanation. One paragraph, at most 110 words.',
+    'Do not redesign the subject and do not invent anything the bible does not say; when a reference image is attached, it is the source of truth for identity, materials and light.',
+  ].join('\n'),
+
+  assetCharacter: 'Character reference sheet of {{name}}. Describe face structure, hair, age, build, wardrobe, expression and light. Single subject, neutral expression, plain neutral background, 2:3, visible skin texture, no text.',
+  assetScene: 'Empty location reference sheet of {{name}}. Describe space, layout, materials, furniture, light direction and time of day. No people, no text, 16:9.',
+  assetProp: 'Prop reference sheet of {{name}}. Describe material, scale, wear, colour and one clear angle. Single object, neutral background, no text, 1:1.',
+  assetVariant: 'Variant sheet of the same subject as {{name}}: a different camera angle of a location, another state / detail of a prop, or another expression / outfit / angle of a character. Describe exactly what this variant shows (camera height and direction; the prop state: open / closed, full / empty, front / back, close-up detail; or the expression / wardrobe and its angle) and keep identity, materials, colour, wear, layout and light identical to the main card. One subject, no text.',
+  assetStoryboard: 'Storyboard frame of {{name}}. Describe camera height and angle, lens and composition, subject blocking, foreground/background, light direction and the key props in frame. One frame, no panel borders, no text, no captions.',
+  assetVoice: '用中文写一段可直接交给 TTS 的声音设定：音色、年龄感、发声位置、语速、口音、气声与尾音习惯，最后附一句试听文本。不要写成图片提示词。',
+  assetOther: 'Reference sheet of {{name}}. Describe exactly what is needed as a single subject on a neutral background, no text.',
+};
+
+/** 弹窗里能点的变量；只作说明与插入，实际替换按 renderTemplate 做。 */
+export const PROMPT_VARS = {
+  brief: ['projectName', 'logline', 'genre', 'audience', 'tone', 'notes', 'aspect', 'targetDuration'],
+  bible: ['projectName', 'logline', 'genre', 'styleAnchor'],
+  script: ['projectName', 'episodeTitle', 'logline', 'styleAnchor', 'assets', 'chapterTitle', 'chapterText'],
+  shots: ['episodeTitle', 'sceneHeading', 'sceneBody', 'aspect', 'assets', 'voices', 'styleAnchor'],
+  shotOptimize: ['title', 'duration', 'aspect', 'refs', 'voices', 'maxWords'],
+  assetSystem: ['name', 'desc', 'styleAnchor', 'projectName'],
+  assetCharacter: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetScene: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetProp: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetStoryboard: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetVariant: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetVoice: ['name', 'desc', 'projectName', 'draft'],
+  assetOther: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+};
+
+/**
+ * 画风预设（0.33）：提示词设置「画风」里的出厂那一组。
+ * 每条 { id, name, prompt }：prompt 是能直接喂给生图 / 视频模型的画风描述，
+ * 导入小说或立项里选中后写进 bible.styleAnchor（设定集的视觉总锚；立项里显示为「画风」）。
+ * 用户改过就整组存进 settings.styles.presets，内置这组只是兜底。
+ */
+export const BUILTIN_STYLES = [
+  {
+    id: 'cinematic-real',
+    name: '电影级写实',
+    prompt: '电影级写实：35mm 电影镜头质感，浅景深与柔和的空气透视，克制的低饱和冷调配真实肤色，有方向的主光与大面积阴影，真实的皮肤纹理和布料质感，轻微胶片颗粒。',
+  },
+  {
+    id: 'japanese-fresh',
+    name: '日系清新',
+    prompt: '日系清新：高明度、低饱和、略过曝的柔和自然光，白色与浅木色的干净空间，浅景深，生活化构图，通透细腻的肤质，高光带一点青绿。',
+  },
+  {
+    id: 'hk-retro',
+    name: '港风复古',
+    prompt: '港风复古：90 年代胶片质感，浓烈的红绿撞色与霓虹反光，重颗粒，硬光与浓重阴影，广角人像，潮湿的旧街景与钨丝灯暖光。',
+  },
+  {
+    id: 'ink-wash',
+    name: '国风水墨',
+    prompt: '国风水墨：宣纸肌理与水墨晕染，大面积留白，墨色浓淡分层，朱红与石青点缀，写意笔触，柔和的散射光，古典东方意境。',
+  },
+  {
+    id: 'cyberpunk',
+    name: '赛博朋克',
+    prompt: '赛博朋克：高饱和的青与品红霓虹，湿润地面的强烈反光，密集的城市光污染，冷硬金属与全息屏，雨雾中的体积光，暗部高对比。',
+  },
+  {
+    id: 'warm-film',
+    name: '暖调胶片',
+    prompt: '暖调胶片：柯达式暖黄与奶油肤色，柔和的高光溢色，明显颗粒，浅景深，午后阳光般的怀旧生活质感。',
+  },
+  {
+    id: 'cn-anime',
+    name: '国漫三维动画',
+    prompt: '国漫三维动画：干净的大色块与柔和渐变，风格化角色造型与发型，柔和的体积光与边缘光，扁平但分层的画面，明快而不刺眼的配色。',
+  },
+  {
+    id: 'documentary',
+    name: '纪实手持',
+    prompt: '纪实手持：自然光与真实粗糙的环境细节，低饱和，轻微晃动与呼吸感，抓拍式构图，不作修饰的肤色，颗粒感强。',
+  },
+];
+
+const STYLE_NAME_MAX = 40;
+const STYLE_PROMPT_MAX = 600;
+const STYLE_MAX_COUNT = 60;
+
+/** 画风预设清洗：去空白、id 去重并合法化、截断长度（设置文件里存的就是这一份）。 */
+export function normalizeStylePresets(list) {
+  const out = [];
+  const seen = new Set();
+  arr(list).forEach((raw, i) => {
+    const name = str(raw && raw.name).replace(/\s+/g, ' ').trim().slice(0, STYLE_NAME_MAX);
+    const prompt = str(raw && raw.prompt).trim().slice(0, STYLE_PROMPT_MAX);
+    if (!name && !prompt) return;
+    let id = str(raw && raw.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    if (!id) id = 'style_' + (i + 1);
+    while (seen.has(id)) id = id + '_' + (i + 1);
+    seen.add(id);
+    out.push({ id, name: name || prompt.slice(0, 12), prompt });
+  });
+  return out.slice(0, STYLE_MAX_COUNT);
+}
+
+/** 实际生效的画风组：用户存过一组就用用户的，否则用内置那一组。 */
+export function stylePresetsOf(settings) {
+  const saved = normalizeStylePresets(settings && settings.styles && settings.styles.presets);
+  return saved.length ? saved : BUILTIN_STYLES;
+}
+
+/** 按 id 找画风；找不到返回 null。 */
+export function styleById(list, id) {
+  const key = str(id);
+  if (!key) return null;
+  const clean = normalizeStylePresets(list);
+  return clean.find((x) => x.id === key) || null;
+}
+
+/** 用户的模板（去空白）；空字符串代表「用内置」。 */
+export function customPrompt(settings, key) {
+  const p = settings && settings.prompts;
+  return p && typeof p === 'object' ? str(p[key]).trim() : '';
+}
+
+/** 模板或内置默认；两者都空时返回空字符串。 */
+export function promptFor(settings, key) {
+  return customPrompt(settings, key) || str(BUILTIN_PROMPTS[key]);
+}
+
+/** 内置规则历史上用单大括号 {name} 写变量；照旧替换，别让用户看到裸的 {name}。 */
+function legacyName(text, name) {
+  return str(text).replace(/\{\s*name\s*\}/g, name);
+}
+
+/** 把 {{var}} 换成实际值；未知变量原样保留，方便一眼看出模板写错了。 */
+export function renderTemplate(text, vars) {
+  const src = str(text);
+  const table = vars && typeof vars === 'object' ? vars : {};
+  return src.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, (m, key) => {
+    const v = table[key];
+    if (v == null) return m;
+    return typeof v === 'string' ? v : String(v);
+  });
+}
+
+/** 资产补词用的两段提示词：system = 通用指令 + 分类型规则 + 上下文行，user = 一句要求。 */
+export function buildAssetPrompt({
+  settings, kind, name, desc, styleAnchor, projectName, hasImage, draft,
+}) {
+  const key = assetPromptKey(kind);
+  const head = promptFor(settings, 'assetSystem');
+  const rule = promptFor(settings, key);
+  const vars = {
+    name: name || '未命名', desc: str(desc), styleAnchor: str(styleAnchor),
+    projectName: str(projectName), draft: str(draft), kind: str(kind),
+  };
+  const lines = [
+    renderTemplate(head, vars),
+    kind === 'voice' ? 'Use Chinese for voice cards.' : 'Use English for image prompts.',
+    'Rule for this asset kind: ' + legacyName(renderTemplate(rule, vars), vars.name),
+    projectName ? 'Project: ' + projectName : '',
+    styleAnchor ? 'Project visual anchor (must stay consistent): ' + styleAnchor : '',
+    'Asset name: ' + (name || ''),
+    desc ? 'Canonical description from the bible (do not contradict it): ' + desc : '',
+    draft
+      ? 'The user already typed this draft. Keep its subject and any specifics, but the rules above take precedence over its structure: if the draft conflicts with them (wrong card layout, wrong number of views, missing sections), rewrite it to follow the rules. Do not swap the subject or invent a different scene: ' + draft
+      : '',
+    hasImage
+      ? 'An attached reference image is the source of truth for identity. Describe what is actually visible: face, hair, build, wardrobe, materials, light and background. Do not redesign the subject or invent a different face.'
+      : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.',
+  ];
+  return { system: lines.filter(Boolean).join('\n'), rule: renderTemplate(rule, vars) };
+}

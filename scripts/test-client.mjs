@@ -83,6 +83,11 @@ api.S.projects = [{ id: demo.id, name: demo.name, rev: 1, episodeCount: 1, asset
 api.S.loading = false;
 api.S.ready = true;
 api.S.stage = 'brief';
+// 0.33 画风预设：导入小说 / 立项 / 提示词设置共用的那一组（真实运行时由 stylesGet 拉取）
+api.S.styles = {
+  presets: [{ id: 'cinematic-real', name: '电影级写实', prompt: '35mm 质感，低饱和冷调。' }],
+  defaults: [{ id: 'cinematic-real', name: '电影级写实', prompt: '35mm 质感，低饱和冷调。' }],
+};
 
 // v0.4.1: storyboard asset kind + shot link
 const boardId = 'as_board';
@@ -643,13 +648,96 @@ const scriptH3 = render('script h3 button');
 if (!scriptH3.includes('漫剧老李生成')) throw new Error('per-episode H3 button missing');
 api.S.modal = 'novel';
 const novelModal = render('modal novel');
-if (!novelModal.includes('用漫剧老李 H3 生成')) throw new Error('H3 generation checkbox missing');
-if (!novelModal.includes('导入并分章')) throw new Error('plain novel import label missing');
+if (novelModal.includes('用漫剧老李 H3 生成') || novelModal.includes('sdp-h3box')) throw new Error('novel import must not offer H3 generation');
+if (novelModal.includes('重试检测') || novelModal.includes('forest-laoli-h3')) throw new Error('H3 skill probe UI must be gone from novel import');
+if (!novelModal.includes('导入并完善')) throw new Error('auto-complete import label missing');
+if (!novelModal.includes('导入后自动完善')) throw new Error('auto-complete toggle missing');
+for (const label of ['立项', '设定集', '资产库', '分场剧本', '分镜段', '分镜完善']) {
+  if (!novelModal.includes(label)) throw new Error('auto-complete stage missing: ' + label);
+}
+if (!novelModal.includes('deepseek/deepseek-flash')) throw new Error('auto-complete must show the DSH text model');
+if (!novelModal.includes('全部导入集') || !novelModal.includes('仅第 1 集')) throw new Error('auto-complete scope missing');
+if (!novelModal.includes('不自动出图')) throw new Error('asset stage note missing');
+// 0.33 / 0.33.1：导入时选画风 / 画幅——和「选择文件」按钮同一行（不再放分辨率）
+const novelRowAt = novelModal.indexOf('sdp-novel-row');
+if (novelRowAt < 0) throw new Error('import spec row missing');
+const novelRowHtml = novelModal.slice(novelRowAt, novelRowAt + 1400);
+for (const label of ['选择 TXT / MD 文件', '按章节自动建集', '画风', '比例', '电影级写实', '9:16 · 竖屏', '16:9 · 横屏']) {
+  if (!novelRowHtml.includes(label)) throw new Error('import spec row missing: ' + label);
+}
+if (!novelModal.includes('写进设定集的风格锚')) throw new Error('import spec hint missing');
+if (novelRowHtml.includes('跟随默认（768P）') || novelRowHtml.includes('480P')) {
+  throw new Error('import row must pick aspect ratio, not resolution');
+}
 api.S.modal = 'manage'; render('modal manage');
 api.S.modal = 'settings'; render('modal settings');
 // 设置弹窗的内容是打开后异步拉取的，SSR 只能拿到骨架；协议下拉里必须有 MiniMax H3 v2 这一档
 if (!code.includes("value: 'h3'")) throw new Error('H3 protocol option missing in settings');
 if (!code.includes('settingsProtocolH3')) throw new Error('H3 protocol label missing in settings');
+
+// 0.31 提示词设置：六页签、资产库分类型、变量 chip、自定义小圆点
+api.S.modal = 'prompts';
+api.S.promptTab = 'brief';
+api.S.promptAssetKey = 'assetCharacter';
+api.S.prompts = {
+  prompts: { brief: '自定义立项：{{projectName}} 必须写清代价。', assetVoice: '中文音色规则：低音、气声。' },
+  defaults: { brief: '内置立项：写清谁 + 想要什么 + 付什么代价。', assetVoice: '内置音色：六维音色。' },
+  placeholders: { brief: ['projectName', 'logline'], assetVoice: ['name', 'desc'] },
+  keys: ['brief'],
+};
+elementLog.length = 0;
+const promptsModal = render('modal prompts');
+for (const label of ['提示词设置', '立项', '设定资产', '剧本', '分镜', '分镜优化', '资产库']) {
+  if (!promptsModal.includes(label)) throw new Error('prompts modal tab missing: ' + label);
+}
+if (!promptsModal.includes('自定义立项')) throw new Error('custom prompt must load into the editor');
+if (!promptsModal.includes('{{projectName}}')) throw new Error('variable chip missing');
+if (!promptsModal.includes('sdp-pset-dot')) throw new Error('customized group needs a dot');
+if (!promptsModal.includes('agent 写这一阶段前读取')) throw new Error('brief prompts must say who reads them');
+if (!promptsModal.includes('填入内置默认')) throw new Error('load-builtin button missing');
+api.S.promptTab = 'asset';
+elementLog.length = 0;
+const promptsAssets = render('modal prompts assets');
+for (const label of ['人物', '场景', '道具', '分镜', '音色', '变体', '其他', '通用指令']) {
+  if (!promptsAssets.includes(label)) throw new Error('asset prompt kind missing: ' + label);
+}
+if (!promptsAssets.includes('插件直接使用')) throw new Error('asset prompts must say the plugin uses them');
+api.S.promptAssetKey = 'assetVoice';
+const promptsVoice = render('modal prompts voice');
+if (!promptsVoice.includes('中文音色规则')) throw new Error('voice prompt must load into the editor');
+if (!promptsVoice.includes('{{name}}')) throw new Error('voice prompt variables missing');
+// 0.33 画风预设：提示词设置里整组编辑，导入小说 / 立项共用同一个下拉
+api.S.promptTab = 'style';
+const promptsStyle = render('modal prompts style');
+for (const label of ['画风', '电影级写实', '35mm 质感', '新增画风', '恢复内置画风', '1 个画风', '导入 / 立项 下拉的数据源']) {
+  if (!promptsStyle.includes(label)) throw new Error('style preset tab missing: ' + label);
+}
+if (promptsStyle.includes('填入内置默认')) throw new Error('style tab must not show the prompt-template footer');
+api.S.promptTab = 'brief';
+api.S.promptAssetKey = 'assetCharacter';
+api.S.modal = null;
+api.S.prompts = null;
+// 顶栏入口与分镜段的「AI 优化」按钮
+api.S.stage = 'shots';
+const shotsOptimize = render('shots optimize');
+if (!shotsOptimize.includes('AI 优化')) throw new Error('shot AI optimize button missing');
+if (!shotsOptimize.includes('提示词设置')) throw new Error('prompts settings entry missing in the top bar');
+// 0.33：立项页能改画风（预设下拉 + 描述）和默认分辨率
+api.S.stage = 'brief';
+api.S.project.bible.styleAnchor = '35mm 质感，低饱和冷调。';
+const briefStyle = render('brief style');
+for (const label of ['画风', '35mm 质感，低饱和冷调。', '电影级写实', '就是设定集里的「风格锚」']) {
+  if (!briefStyle.includes(label)) throw new Error('brief style spec missing: ' + label);
+}
+// 画风就是设定集的总锚：手写内容不匹配任何预设时，下拉显示「自定义（手写）」
+api.S.project.bible.styleAnchor = '自己写的画风：冷蓝、硬光';
+const briefStyleCustom = render('brief style custom');
+for (const label of ['自己写的画风：冷蓝、硬光', '自定义（手写）']) {
+  if (!briefStyleCustom.includes(label)) throw new Error('brief custom style missing: ' + label);
+}
+if (briefStyleCustom.includes('默认分辨率')) throw new Error('brief must not show a default resolution field');
+api.S.project.bible.styleAnchor = '低饱和冷调，室内单一窗光，皮肤保留颗粒';
+api.S.stage = 'brief';
 api.S.modal = 'assetPick';
 api.S.projects = [api.S.projects[0], { id: 'pr_other', name: '另一个项目', rev: 1, episodeCount: 1, assetCount: 0 }];
 api.S.pickProject = demo;

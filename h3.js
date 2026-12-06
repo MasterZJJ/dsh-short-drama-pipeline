@@ -22,7 +22,7 @@ const SCRIPT_SCHEMA = `{
   "brief": { "logline": "一句话故事", "genre": "题材", "audience": "受众", "tone": "情绪基调" },
   "bible": {
     "worldview": "世界观/核心设定（可空）",
-    "styleAnchor": "全片视觉总锚，一句话，<=40 字",
+    "styleAnchor": "全片视觉总锚，一段简短描述，<=200 字",
     "characters": [ { "name": "角色名", "desc": "只写可见外观：年龄/发型/面部标记/服装/体型" } ],
     "scenes": [ { "name": "场景名", "desc": "空间类型/3-5 件固定物/光源位置/出入口/时代锚" } ],
     "props": [ { "name": "道具名", "desc": "材质/尺寸参照/颜色纹理/新旧状态/关键特征" } ],

@@ -25,6 +25,62 @@ window.__ModuleLoader__.load({
       manage: '管理与备份',
       exportTxt: '导出交付稿',
       settings: '接口设置',
+      // ---------- 提示词设置（0.31） ----------
+      prompts: '提示词设置',
+      promptsTitle: '提示词设置',
+      promptsTabBrief: '立项',
+      promptsTabBible: '设定资产',
+      promptsTabScript: '剧本',
+      promptsTabShots: '分镜',
+      promptsTabShotOptimize: '分镜优化',
+      promptsTabAsset: '资产库',
+      promptsTabStyle: '画风',
+      promptsDescBrief: '写立项时用：项目名 + 已知信息 → 一句话梗概 / 类型 / 受众 / 情绪 / 备注。',
+      promptsDescBible: '写设定集时用：把剧本里的人、景、物、声音拆成可复用的设定条目。',
+      promptsDescScript: '写分场剧本时用：把一集写成「第N场 时间·地点」的分场文本。',
+      promptsDescShots: '拆分镜时用：一场 → 若干 4-10 秒的分镜段，每段一条 H3 参考提示词。',
+      promptsDescShotOptimize: '分镜段「AI 优化」用：重写一条参考提示词，只改写法、不换戏、不改台词。',
+      promptsDescAsset: '资产库「补提示词」用：先一段通用指令，再按资产类型分开的规则。',
+      promptsDescStyle: '画风预设：导入小说 / 立项里选画风时用的那一组。选中后写进立项的画风字段，全片生图与视频都按它走。',
+      promptsWherePlugin: '插件直接使用',
+      promptsWhereAgent: 'agent 写这一阶段前读取',
+      promptsWhereStyle: '导入 / 立项 下拉的数据源',
+      promptsVarsLabel: '可插入变量',
+      promptsVarInsert: '点一下插入到光标处',
+      promptsBuiltinState: '内置默认',
+      promptsCustomState: '已自定义',
+      promptsLoadDefault: '填入内置默认',
+      promptsReset: '清空（用回内置）',
+      promptsCount: '{n} 字',
+      promptsEmptyHint: '留空 = 用内置默认；点「填入内置默认」可以先看着内置那条改。',
+      promptsKindCharacter: '角色',
+      promptsKindScene: '场景',
+      promptsKindProp: '道具',
+      promptsKindStoryboard: '分镜',
+      promptsKindVoice: '音色',
+      promptsKindVariant: '变体',
+      promptsKindOther: '其他',
+      promptsBuiltinPreview: '内置默认（现在就按这条走）',
+      promptsAssetSystem: '通用指令',
+      promptsAgentHint: '提示词存在设置的 settings.json 里（只有改过的才存）。agent 通过工具 sdp_prompts 读写，改完不用重启 Harness。',
+      promptsChanged: '这个分组有自定义',
+      stylePresetCount: '{n} 个画风',
+      styleAdd: '新增画风',
+      styleRestore: '恢复内置画风',
+      styleRemove: '删除',
+      styleEmpty: '还没有画风预设。点「新增画风」加一条，或「恢复内置画风」用回内置那一组。',
+      styleNamePh: '画风名（例：电影级写实）',
+      stylePromptPh: '画风描述：色调 / 光线 / 质感 / 镜头语言 / 时代感……（选这个画风时代入立项）',
+      styleSaved: '画风已保存',
+      styleSavedHint: '改完自动保存；导入小说与立项的画风下拉立刻用新的一组。',
+      shotsOptimize: 'AI 优化',
+      shotsOptimizing: '优化中…',
+      shotsOptimized: 'AI 优化稿',
+      shotsOptimizeHint: '预览用；点「应用」才会覆盖这一段的参考提示词',
+      shotsOptimizeStale: '原文已修改，可重新优化',
+      shotsOptimizeApply: '应用',
+      shotsOptimizeApplied: '已应用优化稿',
+      shotsOptimizeEmpty: '参考提示词为空，没有可优化的内容',
       novel: '小说导入',
       close: '关闭',
       cancel: '取消',
@@ -92,11 +148,18 @@ window.__ModuleLoader__.load({
       briefSpec: '交付规格',
       briefAspect: '画幅',
       briefTarget: '单集目标时长（秒）',
+      briefStyle: '画风',
+      briefStyleHint: '就是设定集里的「风格锚」，同一份内容。选预设会覆盖下面的描述；留空 = 不指定。',
+      briefStylePh: '电影级写实：35mm 质感，低饱和冷调，柔和方向光……',
+      briefStyleNone: '不指定',
+      briefStylePick: '选预设会覆盖下面的画风描述',
+      briefStyleApplied: '已套用画风「{name}」',
+      briefStyleCustom: '自定义（手写）',
       bibleWorld: '世界观与核心设定',
       bibleWorldPh: '年代、地点、核心规则、主线暗线。写能被镜头看见的部分。',
       bibleStyle: '风格锚',
-      bibleStylePh: '低饱和冷调，室内单一窗光，皮肤保留颗粒（≤40 字）',
-      bibleStyleHint: '一句话总锚，进所有生成请求的总控；细节写在世界观里。',
+      bibleStylePh: '低饱和冷调，室内单一窗光，皮肤保留颗粒（≤200 字）',
+      bibleStyleHint: '一句话总锚，进所有生成请求的总控；立项里的「画风」就是它。',
       characters: '角色',
       scenesList: '场景',
       props: '道具',
@@ -380,18 +443,35 @@ window.__ModuleLoader__.load({
       novelTextPh: '把整本小说粘贴进来，或选择文件…',
       novelName: '小说名称',
       novelCreateEpisodes: '按章节自动建集',
+      novelStyle: '画风',
+      novelAspect: '比例',
+      novelSpecHint: '画风写进设定集的风格锚（= 立项里的画风），画幅写进立项；导入后都还能改。',
+      novelStyleEmpty: '还没有画风预设：去「提示词设置 → 画风」加一组，或先不指定。',
       novelImport: '导入并分章',
+      novelImportAuto: '导入并完善',
       novelImported: '已导入 {n} 章，新建 {m} 集',
       novelNoText: '先粘贴或选择小说文件',
-      h3Mode: '用漫剧老李 H3 生成',
-      h3ModeHint: '导入后调用 DSH 默认模型：先写分场剧本与设定/资产卡，再逐场写 H3 分镜提示词，直接写入本项目。每集 1 次剧本调用 + 每场 1 次分镜调用。',
-      h3Count: '生成前 N 集',
-      h3Run: '导入并生成',
-      h3Started: '已开始生成前 {n} 集，进度见剧本页',
+      novelAutoFill: '导入后自动完善',
+      novelAutoFillHint: '用 DSH 文本模型（{model}）按「提示词设置」把勾选的阶段一次跑完；一个都不勾 = 只导入分章。',
+      novelAutoFillStages: '要完善的阶段',
+      novelAutoFillAll: '全选',
+      novelAutoFillNone: '清空',
+      novelAutoFillScope: '应用范围',
+      novelAutoFillScopeAll: '全部导入集',
+      novelAutoFillScopeFirst: '仅第 1 集',
+      novelAutoFillShot: '分镜完善',
+      novelAutoFillAssetNote: '资产库阶段只补文字提示词，不自动出图；分镜完善会逐段重写参考提示词。',
+      novelAutoFillWarn: '注意：勾选的阶段会写回项目——分场剧本、分镜段会按这次生成整集替换，已有同阶段内容会被覆盖。',
+      novelAutoFillEmpty: '至少勾一个阶段，或取消「导入后自动完善」只做导入。',
+      novelStarted: '已开始自动完善，进度见页面顶部',
+      autofillTitle: '自动完善进行中',
+      autofillProgress: '{p}% · {msg}',
+      autofillDone: '自动完善完成：{done} 步',
+      autofillDoneFailed: '自动完善完成：{done} 步，失败 {failed} 步',
+      autofillNeedModel: '自动完善需要 DSH 文本模型：先在 DSH 里选一个默认模型。',
+      settingsTextModelTitle: 'DSH 文本模型',
+      settingsTextModel: '自动完善 / 补提示词 / AI 优化都走这个模型：{model}。在 DSH 的模型设置里切换，改完不用重启插件。',
       h3StartedOne: '已开始生成这一集，进度见剧本页',
-      h3Unavailable: '没有可用的默认模型，或没找到 forest-laoli-h3 技能',
-      h3Retry: '重试检测',
-      h3ImportOk: '小说已导入，但生成没有启动：',
       h3EpisodeBtn: '漫剧老李生成',
       h3EpisodeConfirm: '会替换本集分场与分镜，继续？',
       h3JobRunning: '漫剧老李 · {p}% · {msg}',
@@ -574,6 +654,61 @@ window.__ModuleLoader__.load({
       manage: 'Manage',
       exportTxt: 'Export script',
       settings: 'API settings',
+      prompts: 'Prompts',
+      promptsTitle: 'Prompts',
+      promptsTabBrief: 'Brief',
+      promptsTabBible: 'Bible',
+      promptsTabScript: 'Script',
+      promptsTabShots: 'Shots',
+      promptsTabShotOptimize: 'Shot optimize',
+      promptsTabAsset: 'Assets',
+      promptsTabStyle: 'Style',
+      promptsDescBrief: 'Used when writing the brief: project name + known facts → logline / genre / audience / tone / notes.',
+      promptsDescBible: 'Used when writing the bible: split people, places, props and voices into reusable entries.',
+      promptsDescScript: 'Used when writing the script: turn one episode into scene blocks.',
+      promptsDescShots: 'Used when breaking a scene into 4-10s shots, one H3 prompt per shot.',
+      promptsDescShotOptimize: 'Used by the shot "AI optimize" button: rewrite one prompt, same story.',
+      promptsDescAsset: 'Used by "fill prompt" in the asset library: one global instruction plus per-kind rules.',
+      promptsDescStyle: 'Art-style presets: the list behind the Style picker in Import a novel and Brief. The chosen style is written into the brief and governs every image and video generation.',
+      promptsWherePlugin: 'used by the plugin',
+      promptsWhereAgent: 'read by the agent',
+      promptsWhereStyle: 'source for the Import / Brief picker',
+      promptsVarsLabel: 'Variables',
+      promptsVarInsert: 'Click to insert at the cursor',
+      promptsBuiltinState: 'built-in',
+      promptsCustomState: 'custom',
+      promptsLoadDefault: 'Load built-in text',
+      promptsReset: 'Clear (use built-in)',
+      promptsCount: '{n} chars',
+      promptsEmptyHint: 'Empty = built-in default. Load the built-in text to edit from a copy.',
+      promptsKindCharacter: 'Character',
+      promptsKindScene: 'Scene',
+      promptsKindProp: 'Prop',
+      promptsKindStoryboard: 'Storyboard',
+      promptsKindVoice: 'Voice',
+      promptsKindVariant: 'Variant',
+      promptsKindOther: 'Other',
+      promptsBuiltinPreview: 'Built-in default (used right now)',
+      promptsAssetSystem: 'Global rule',
+      promptsAgentHint: 'Prompts live in settings.json (only edited ones are stored). The agent reads them through the sdp_prompts tool; no restart needed.',
+      promptsChanged: 'This group has a custom prompt',
+      stylePresetCount: '{n} style(s)',
+      styleAdd: 'Add style',
+      styleRestore: 'Restore built-in styles',
+      styleRemove: 'Delete',
+      styleEmpty: 'No style presets yet. Add one, or restore the built-in set.',
+      styleNamePh: 'Style name (e.g. Cinematic realism)',
+      stylePromptPh: 'Style description: palette / light / texture / lens language / period… (written into the brief when picked)',
+      styleSaved: 'Styles saved',
+      styleSavedHint: 'Saved automatically; the Import and Brief pickers use the new list right away.',
+      shotsOptimize: 'AI optimize',
+      shotsOptimizing: 'Optimizing…',
+      shotsOptimized: 'AI rewrite',
+      shotsOptimizeHint: 'Preview only; press Apply to replace this shot prompt',
+      shotsOptimizeStale: 'Original changed; optimize again',
+      shotsOptimizeApply: 'Apply',
+      shotsOptimizeApplied: 'Rewrite applied',
+      shotsOptimizeEmpty: 'The shot prompt is empty',
       novel: 'Import novel',
       close: 'Close',
       cancel: 'Cancel',
@@ -632,9 +767,16 @@ window.__ModuleLoader__.load({
       briefSpec: 'Delivery spec',
       briefAspect: 'Aspect ratio',
       briefTarget: 'Target episode length (s)',
+      briefStyle: 'Art style',
+      briefStyleHint: 'This is the bible style anchor — the same single value. Picking a preset overwrites the text below; empty = unspecified.',
+      briefStylePh: 'Cinematic realism: 35mm texture, low-saturation cool grade, soft directional light…',
+      briefStyleNone: 'Unspecified',
+      briefStylePick: 'Picking a preset overwrites the style text below',
+      briefStyleApplied: 'Applied style "{name}"',
+      briefStyleCustom: 'Custom (hand-written)',
       bibleWorld: 'World and premise',
       bibleStyle: 'Style anchor',
-      bibleStyleHint: 'One sentence used by every generation request; details belong in the world section.',
+      bibleStyleHint: 'One sentence used by every generation request; the Brief stage calls it "Art style".',
       characters: 'Characters',
       scenesList: 'Locations',
       props: 'Props',
@@ -783,18 +925,35 @@ window.__ModuleLoader__.load({
       novelTextPh: 'Paste the whole novel or choose a file…',
       novelName: 'Novel title',
       novelCreateEpisodes: 'Create episodes per chapter',
+      novelStyle: 'Art style',
+      novelAspect: 'Aspect',
+      novelSpecHint: 'The style fills the bible style anchor (the Brief stage shows it as "Art style"); the aspect goes into the brief. Both stay editable.',
+      novelStyleEmpty: 'No style presets yet: add a set under Prompt settings → Style, or leave it unspecified.',
       novelImport: 'Import and split',
+      novelImportAuto: 'Import and complete',
       novelImported: 'Imported {n} chapters, created {m} episodes',
       novelNoText: 'Paste or choose a novel file first',
-      h3Mode: 'Generate with forest-laoli-h3',
-      h3ModeHint: 'After import, the DSH default model writes the scene script, bible and asset cards, then H3 storyboard prompts for each scene — written straight into this project. One script call per episode plus one storyboard call per scene.',
-      h3Count: 'Generate first N episodes',
-      h3Run: 'Import and generate',
-      h3Started: 'Started generating the first {n} episodes; progress is on the Script stage',
+      novelAutoFill: 'Auto-complete after import',
+      novelAutoFillHint: 'Runs the checked stages with the DSH text model ({model}) and the Prompt settings templates. Check nothing to import without generating.',
+      novelAutoFillStages: 'Stages to complete',
+      novelAutoFillAll: 'Select all',
+      novelAutoFillNone: 'Clear',
+      novelAutoFillScope: 'Scope',
+      novelAutoFillScopeAll: 'All imported episodes',
+      novelAutoFillScopeFirst: 'First episode only',
+      novelAutoFillShot: 'Refine shots',
+      novelAutoFillAssetNote: 'The asset stage only writes text prompts, never generates images; Refine shots rewrites every shot prompt.',
+      novelAutoFillWarn: 'Heads-up: checked stages write back to the project. Scene scripts and shots are replaced per episode, so existing content in those stages is overwritten.',
+      novelAutoFillEmpty: 'Check at least one stage, or turn off auto-complete to import only.',
+      novelStarted: 'Auto-complete started; watch the banner at the top',
+      autofillTitle: 'Auto-complete running',
+      autofillProgress: '{p}% · {msg}',
+      autofillDone: 'Auto-complete finished: {done} stage(s)',
+      autofillDoneFailed: 'Auto-complete finished: {done} stage(s), {failed} failed',
+      autofillNeedModel: 'Auto-complete needs a DSH text model. Pick a default model in DSH first.',
+      settingsTextModelTitle: 'DSH text model',
+      settingsTextModel: 'Auto-complete, prompt fill and AI optimize all use this model: {model}. Switch it in the DSH model settings; no plugin restart needed.',
       h3StartedOne: 'Started generating this episode; progress is on the Script stage',
-      h3Unavailable: 'No usable default model, or the forest-laoli-h3 skill was not found',
-      h3Retry: 'Retry check',
-      h3ImportOk: 'Novel imported, but generation did not start: ',
       h3EpisodeBtn: 'Generate with H3',
       h3EpisodeConfirm: 'This replaces the scene script and shots of this episode. Continue?',
       h3JobRunning: 'forest-laoli-h3 · {p}% · {msg}',
@@ -1543,9 +1702,6 @@ window.__ModuleLoader__.load({
 .sdp-timeline td.is-num{font-variant-numeric:tabular-nums;}
 .sdp-warnbox{border:1px solid color-mix(in srgb, var(--sdp-warn) 40%, var(--sdp-line)); background:var(--sdp-warn-soft); color:var(--sdp-warn-label); border-radius:10px; padding:8px 10px; font-size:11.5px; line-height:1.6; margin-top:8px;}
 .sdp-okbox{border:1px solid color-mix(in srgb, var(--sdp-ok) 35%, var(--sdp-line)); background:var(--sdp-ok-soft); color:var(--sdp-ok); border-radius:10px; padding:8px 10px; font-size:11.5px; margin-top:8px;}
-.sdp-h3box{border:1px solid var(--sdp-line); background:var(--sdp-surface-2); border-radius:10px; padding:10px 12px; margin:10px 0;}
-.sdp-h3box .sdp-checkline{margin:0 0 4px;}
-.sdp-h3box .sdp-hint{margin:0;}
 .sdp-settings-sub{font-size:11px; color:var(--sdp-ink3); margin:-2px 0 6px;}
 @media (max-width: 720px){ .sdp-media-main{grid-template-columns:1fr;} }
 /* 参考图选择（资产生成 /images/edits） */
@@ -2249,6 +2405,117 @@ const CSS_DSH = `
 .sdp-refpop-foot{display:flex; align-items:center; gap:6px; padding-top:6px; border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
 .sdp-refpop-foot .sdp-btn:first-child{margin-right:auto;}
 
+/* ---------- 分镜段「AI 优化稿」（0.31）：外观和译文同一套，只把「应用」做成实心按钮，一眼分开「看」和「写回」。 */
+.sdp-translate-apply{
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:var(--dsw-alias-label-primary, #0f1115); color:var(--dsw-alias-bg-base, #fff);
+  font:inherit; font-size:10px; line-height:1; padding:4px 8px; border-radius:6px; cursor:pointer;
+}
+.sdp-translate-apply:hover{opacity:.86;}
+.sdp-translate.is-opt{border-color:color-mix(in srgb, var(--dsw-alias-label-primary, #0f1115) 26%, var(--dsw-alias-border-l3, rgba(0,0,0,.12)));}
+
+/* ---------- 提示词设置（0.31）：左边分组、右边编辑器 ---------- */
+/* 固定高度：切分组、输入、内置默认出现 / 收起都不让窗口跳；高度由变量给，编辑器 flex 吃掉剩下的。 */
+.sdp-pset{
+  display:grid; grid-template-columns:168px minmax(0,1fr); gap:16px; align-items:stretch;
+  height:clamp(340px, 60vh, 560px);
+  max-height:calc(82vh - 100px);
+}
+.sdp-pset-nav{
+  align-self:start; display:flex; flex-direction:column; gap:2px; padding:3px;
+  border-radius:10px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-pset-tab{
+  display:flex; align-items:center; gap:6px; height:30px; padding:0 10px;
+  border:0; border-radius:8px; background:transparent; text-align:left; cursor:pointer;
+  color:var(--dsw-alias-label-secondary, #43454a); font:inherit; font-size:12.5px; line-height:18px;
+}
+.sdp-pset-tab:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06)); color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-pset-tab.is-on{
+  background:var(--dsw-alias-bg-layer-1, #fff); border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  color:var(--dsw-alias-label-primary, #0f1115); font-weight:500; box-shadow:0 1px 2px #0000000d;
+}
+.sdp-pset-dot{flex:none; width:5px; height:5px; margin-left:auto; border-radius:50%; background:var(--dsw-alias-state-business-primary, #4176e6);}
+.sdp-pset-body{display:flex; flex-direction:column; gap:10px; min-width:0; min-height:0;}
+.sdp-pset-head{display:flex; align-items:flex-start; gap:10px;}
+.sdp-pset-title{font-size:14px; line-height:22px; font-weight:500; color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-pset-sub{font-size:11.5px; line-height:17px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-top:2px;}
+.sdp-pset-where{
+  flex:none; margin-left:auto; padding:2px 8px; border-radius:99px;
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+  color:var(--dsw-alias-label-tertiary, #8b909a); font-size:11px; line-height:16px; white-space:nowrap;
+}
+.sdp-pset-kinds{display:flex; flex-wrap:wrap; align-items:center; gap:4px;}
+.sdp-pset-kind{
+  height:26px; padding:0 9px; border:.5px solid transparent; border-radius:8px; cursor:pointer;
+  background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+  color:var(--dsw-alias-label-secondary, #43454a); font:inherit; font-size:12px; line-height:18px;
+}
+.sdp-pset-kind:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-pset-kind.is-on{
+  background:var(--dsw-alias-bg-layer-1, #fff); border-color:var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  color:var(--dsw-alias-label-primary, #0f1115); font-weight:500;
+}
+.sdp-pset-kindsep{width:1px; height:16px; margin:0 4px; background:var(--dsw-alias-border-l3, rgba(0,0,0,.12));}
+.sdp-pset-vars{display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+.sdp-pset-var{
+  height:22px; padding:0 7px; border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:6px; background:transparent; cursor:pointer;
+  color:var(--dsw-alias-label-secondary, #43454a);
+  font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10.5px; line-height:20px;
+}
+.sdp-pset-var:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(38,49,72,.06));}
+.sdp-pset .sdp-textarea{flex:1 1 auto; min-height:80px; resize:none; font-size:12.5px; line-height:1.7;}
+.sdp-pset-foot{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.sdp-pset-count{margin-left:auto; font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a); font-variant-numeric:tabular-nums;}
+.sdp-pset-note{font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+/* 除编辑框外都别被压扁：高度不够时优先牺牲编辑框，而不是把变量行 / 收尾按钮挤没。 */
+.sdp-pset-head,.sdp-pset-kinds,.sdp-pset-vars,.sdp-pset-foot,.sdp-pset-note{flex:none;}
+.sdp-pset-default{
+  flex:none; border:.5px dashed var(--dsw-alias-border-l3, rgba(0,0,0,.12)); border-radius:10px;
+  padding:8px 10px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-pset-default-label{font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a); margin-bottom:4px;}
+.sdp-pset-default-body{
+  white-space:pre-wrap; font-size:11.5px; line-height:1.65;
+  color:var(--dsw-alias-label-secondary, #43454a);
+  max-height:min(128px, 18vh); overflow:auto;
+}
+.sdp-pset-status{font-size:11px; color:var(--dsw-alias-label-tertiary, #8b909a);}
+/* 画风预设（0.33）：一条一张小卡（名字 + 描述），列表自己滚。 */
+.sdp-style-editor{display:flex; flex-direction:column; gap:8px; min-width:0; overflow:auto; max-height:min(54vh, 520px); padding-right:2px;}
+.sdp-style-row{
+  display:flex; flex-direction:column; gap:6px; padding:10px;
+  border:.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08)); border-radius:10px;
+  background:var(--dsw-alias-bg-layer-2, #fff);
+}
+.sdp-style-rowhead{display:flex; align-items:center; gap:8px;}
+.sdp-style-rowhead .sdp-input{flex:1 1 auto; min-width:0;}
+.sdp-style-row .sdp-textarea{min-height:52px;}
+.sdp-style-editor .sdp-hint{padding:10px 0;}
+/* 导入小说：文件按钮 / 自动建集 / 画风 / 比例同一行（0.33.1）。 */
+.sdp-novel-row{display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+.sdp-novel-row .sdp-checkline{margin-top:0;}
+.sdp-novel-spec-gap{flex:1 1 auto; min-width:0;}
+.sdp-novel-spec-item{display:inline-flex; align-items:center; gap:6px; font-size:12px; min-width:0;}
+.sdp-novel-spec-label{color:var(--dsw-alias-label-secondary, #43454a); white-space:nowrap;}
+.sdp-novel-spec-item .sdp-select{height:28px; padding:0 8px; font-size:12px;}
+.sdp-brief-style{display:flex; flex-direction:column; gap:6px;}
+/* 矮屏（横屏手机 / 分屏窗口）：固定框里先保编辑框能写，内置默认让位。 */
+@media (max-height: 620px){
+  .sdp-pset .sdp-textarea{min-height:64px;}
+  .sdp-pset-default-body{max-height:min(96px, 16vh);}
+}
+@media (max-width: 760px){
+  /* 窄屏不锁高度：一列排下来固定高度会把编辑框挤没，改成给正文一个下限。 */
+  .sdp-pset{grid-template-columns:minmax(0,1fr); height:auto; max-height:none;}
+  .sdp-pset-nav{flex-direction:row; flex-wrap:wrap;}
+  .sdp-pset-tab{height:28px; padding:0 9px;}
+  .sdp-pset-body{min-height:min(52vh, 420px);}
+  .sdp-pset .sdp-textarea{min-height:150px;}
+}
+
 /* ---------- 窄屏 ---------- */
 @media (max-width: 1180px){
   .sdp-shotsw{grid-template-columns:minmax(0,1fr); }
@@ -2280,6 +2547,33 @@ const CSS_DSH = `
   .sdp-shot-headtools{width:100%; gap:8px;}
   .sdp-shot-headtools .sdp-shot-actions{margin-left:auto;}
 }
+
+/* ---------- 导入后自动完善（0.32） ---------- */
+.sdp-autofill{
+  margin-top:14px; padding:12px 14px;
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:12px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-autofill-toggle{font-size:12.5px;}
+.sdp-autofill-toggle b{font-weight:500; color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-autofill-head{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  margin:12px 0 8px; font-size:12px; color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-autofill-head-actions{display:flex; gap:8px;}
+.sdp-autofill-mini{
+  border:0; background:transparent; padding:0; cursor:pointer;
+  font-size:12px; color:var(--dsw-alias-state-business-primary, #4176e6);
+}
+.sdp-autofill-mini:hover{text-decoration:underline;}
+.sdp-autofill-grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 12px;}
+.sdp-autofill-grid .sdp-checkline{font-size:12.5px; margin:0;}
+.sdp-autofill-scope{display:flex; align-items:center; gap:10px; margin:12px 0 8px; font-size:12px;}
+.sdp-autofill .sdp-hint{margin-top:6px;}
+.sdp-autofill-banner{color:var(--dsw-alias-label-secondary, #43454a);}
+@media (max-width: 520px){
+  .sdp-autofill-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
 `;
 
     // ============================================================
@@ -2295,8 +2589,14 @@ const CSS_DSH = `
       refPick: { shotId: '', parentId: '', rect: null },
       pickProjectId: '', pickProject: null, pickBusy: '',
       busy: {}, toast: null, root: '', settings: null,
+      // 提示词设置（0.31）：{ prompts, defaults, placeholders, keys }，打开弹窗时拉一次；
+      // 选中的分组 / 资产类型也放这里（和 assetFilter 一样，关掉弹窗再打开还停在原地）。
+      prompts: null, promptsLoading: false, promptsError: '',
+      promptTab: 'brief', promptAssetKey: 'assetCharacter',
+      // 画风预设（0.33）：{ presets, defaults }，导入小说 / 立项下拉共用。
+      styles: null,
       novelText: '', novelTitle: '', novelCreate: true, lightbox: null,
-      jobs: [], renderInfo: null, h3Info: null, hostVersion: '',
+      jobs: [], renderInfo: null, h3Info: null, hostVersion: '', textRoute: '',
       batch: { running: false, done: 0, total: 0, skipped: 0, failed: 0, current: '', stop: false },
     };
     const subs = new Set();
@@ -2465,6 +2765,10 @@ const CSS_DSH = `
     const SHOT_RATIOS = ['9:16', '16:9', '1:1', '4:3', '3:4', '2:3', '3:2', '21:9'];
     const SHOT_RESOLUTIONS = [480, 720, 768, 1080];
     const SHOT_RESOLUTION_DEFAULT = 768;
+    // 导入小说 / 立项里的画幅短标签：常用三档带方向，其余只写比例。
+    const NOVEL_ASPECT_LABEL = { '9:16': '9:16 · 竖屏', '16:9': '16:9 · 横屏', '1:1': '1:1 · 方形' };
+    // 立项「画风」下拉里代表「手写的、不匹配任何预设」的那一项。
+    const STYLE_CUSTOM = '__custom__';
     const MAX_SHOT_REFS = 9;
     const MAX_SHOT_VOICES = 3;
 
@@ -2808,7 +3112,9 @@ const CSS_DSH = `
         S.root = ping.root || '';
         S.hostVersion = ping.version || '';
         S.renderInfo = ping.render || null;
+        S.textRoute = (ping.fillPrompt && ping.fillPrompt.route) || '';
         try { S.h3Info = await api('h3Info'); } catch { S.h3Info = null; }
+        try { S.styles = await api('stylesGet'); } catch { /* 旧宿主没有画风预设：下拉只剩「不指定」 */ }
         const list = await api('projectsList');
         S.projects = list.projects || [];
         if (!S.projects.length) {
@@ -3347,6 +3653,68 @@ const CSS_DSH = `
         return true;
       } catch (e) { toast(String((e && e.message) || e)); return false; }
     }
+    // ---------- 提示词设置（0.31）：和接口设置分开，因为它有自己的自动保存 ----------
+    async function loadPrompts() {
+      if (S.promptsLoading) return S.prompts;
+      S.promptsLoading = true;
+      try {
+        const r = await api('promptsGet');
+        S.prompts = {
+          prompts: r.prompts || {},
+          defaults: r.defaults || {},
+          placeholders: r.placeholders || {},
+          keys: r.keys || [],
+        };
+        S.promptsError = '';
+        emit();
+        return S.prompts;
+      } catch (e) {
+        S.promptsError = String((e && e.message) || e);
+        emit();
+        return null;
+      } finally {
+        S.promptsLoading = false;
+      }
+    }
+    /** 只写一个键：宿主按白名单合并，别的键不动；空串 = 用回内置默认。 */
+    async function flushPromptSetting(key, text) {
+      try {
+        const r = await api('settingsSave', { settings: { prompts: { [key]: str(text) } } });
+        const next = (r.settings && r.settings.prompts) || {};
+        if (S.prompts) S.prompts.prompts = Object.assign({}, S.prompts.prompts, next);
+        if (S.settings) S.settings = Object.assign({}, S.settings, { prompts: S.prompts ? S.prompts.prompts : next });
+        emit();
+        return true;
+      } catch (e) { toast(String((e && e.message) || e)); return false; }
+    }
+    function openPrompts() {
+      if (S.modal !== 'prompts') { S.modal = 'prompts'; emit(); }
+      if (!S.prompts) loadPrompts();
+    }
+    // ---------- 画风预设（0.33）：提示词设置 → 画风，导入小说与立项共用同一个下拉 ----------
+    async function loadStyles(force) {
+      if (S.styles && !force) return S.styles;
+      try {
+        S.styles = await api('stylesGet');
+        emit();
+      } catch { /* 旧宿主没有画风预设：下拉只剩「不指定」 */ }
+      return S.styles;
+    }
+    function stylePresets() { return arr(S.styles && S.styles.presets); }
+    function styleOptions() {
+      return [{ value: '', label: T('briefStyleNone') }]
+        .concat(stylePresets().map((x) => ({ value: x.id, label: x.name || x.prompt.slice(0, 12) })));
+    }
+    function stylePresetOf(id) {
+      const key = str(id);
+      return stylePresets().find((x) => x.id === key) || null;
+    }
+    async function saveStyles(presets) {
+      const r = await api('stylesSave', { presets: arr(presets) });
+      S.styles = { presets: arr(r.presets), defaults: arr(r.defaults) };
+      emit();
+      return S.styles;
+    }
     async function exportEpisode(ep) {
       try {
         await flush();
@@ -3432,8 +3800,13 @@ const CSS_DSH = `
           if (showToast !== false) {
             const okMsg = job && job.kind === 'h3'
               ? TF('h3Done', { episodes: num(job.result && job.result.episodes, 0), shots: num(job.result && job.result.shots, 0) })
-              : ('✅ ' + T('jobDone')
-                + (job && job.kind === 'final' && job.result && job.result.file ? ' · ' + job.result.file : ''));
+              : job && job.kind === 'autofill'
+                ? TF(num(job.result && job.result.failed && job.result.failed.length, 0) ? 'autofillDoneFailed' : 'autofillDone', {
+                  done: num(job.result && job.result.done && job.result.done.length, 0),
+                  failed: num(job.result && job.result.failed && job.result.failed.length, 0),
+                })
+                : ('✅ ' + T('jobDone')
+                  + (job && job.kind === 'final' && job.result && job.result.file ? ' · ' + job.result.file : ''));
             toast(job && job.status === 'failed' ? ('❌ ' + job.error) : okMsg);
           }
         } catch { /* 结果已被清理时忽略 */ }
@@ -3609,6 +3982,7 @@ const CSS_DSH = `
     }
     function TextArea(props) {
       return h('textarea', {
+        ref: props.inputRef,
         className: 'sdp-textarea' + (props.className ? ' ' + props.className : ''),
         value: props.value == null ? '' : props.value,
         placeholder: props.placeholder || '',
@@ -3655,6 +4029,21 @@ const CSS_DSH = `
     function BriefStage(props) {
       const p = props.project;
       const set = (k, v) => mutate((proj) => { proj.brief[k] = v; });
+      const setStyle = (v) => mutate((proj) => { proj.bible.styleAnchor = v; });
+      useEffect(() => { if (!S.styles) loadStyles(); }, []);
+      // 立项的「画风」就是设定集的视觉总锚（bible.styleAnchor），只有这一份内容。
+      const anchor = str(p.bible.styleAnchor);
+      const matched = stylePresets().find((x) => str(x.prompt).trim() === anchor.trim());
+      const stylePick = matched ? matched.id : (anchor.trim() ? STYLE_CUSTOM : '');
+      const styleOpts = styleOptions();
+      if (stylePick === STYLE_CUSTOM) styleOpts.push({ value: STYLE_CUSTOM, label: T('briefStyleCustom') });
+      // 选预设 = 把它的描述写进总锚；选「不指定」= 清空；选「自定义」= 什么都不动（保持手写内容）。
+      const pickStyle = (id) => {
+        if (id === STYLE_CUSTOM) return;
+        const preset = stylePresetOf(id);
+        setStyle(preset ? preset.prompt : '');
+        if (preset) toast(TF('briefStyleApplied', { name: preset.name }));
+      };
       return h('div', null,
         h(Card, { title: T('stageBrief'), sub: T('descBrief') },
           h(Field, { label: T('projectName') },
@@ -3690,6 +4079,18 @@ const CSS_DSH = `
               h(TextInput, {
                 type: 'number', min: 0, step: 5, value: p.brief.targetDuration, inputMode: 'numeric',
                 onChange: (v) => set('targetDuration', clamp(num(v, 0), 0, 3600)),
+              }),
+            ),
+          ),
+          h(Field, { label: T('briefStyle'), hint: T('briefStyleHint') },
+            h('div', { className: 'sdp-brief-style' },
+              h(Select, {
+                label: T('briefStyle'), value: stylePick, onChange: pickStyle,
+                options: styleOpts,
+              }),
+              h(TextArea, {
+                value: anchor, rows: 2, placeholder: T('briefStylePh'),
+                onChange: setStyle,
               }),
             ),
           ),
@@ -3821,10 +4222,10 @@ const CSS_DSH = `
           ),
           h(Field, {
             label: T('bibleStyle'), hint: T('bibleStyleHint'),
-            side: h('span', { className: 'sdp-count' }, String((p.bible.styleAnchor || '').length) + '/40'),
+            side: h('span', { className: 'sdp-count' }, String((p.bible.styleAnchor || '').length) + '/200'),
           },
             h(TextInput, {
-              value: p.bible.styleAnchor, maxLength: 40, placeholder: T('bibleStylePh'),
+              value: p.bible.styleAnchor, maxLength: 200, placeholder: T('bibleStylePh'),
               onChange: (v) => mutate((x) => { x.bible.styleAnchor = v; }),
             }),
           ),
@@ -4652,6 +5053,10 @@ const CSS_DSH = `
       const [transTarget, setTransTarget] = useState('en');
       const [translatedTarget, setTranslatedTarget] = useState('en');
       const [translating, setTranslating] = useState(false);
+      // 「AI 优化」：和翻译一样只出预览，点「应用」才写回 videoPrompt（0.31）。
+      const [optimized, setOptimized] = useState('');
+      const [optimizedFor, setOptimizedFor] = useState('');
+      const [optimizing, setOptimizing] = useState(false);
       // 切到别的段 / 关掉面板时把参考图浮层收掉，不要留在下一次切回来时又自己弹出来。
       useEffect(() => () => {
         if (S.refPick && S.refPick.shotId === shot.id) S.refPick = { shotId: '', parentId: '', rect: null };
@@ -4674,6 +5079,7 @@ const CSS_DSH = `
       const activeText = promptText;
       const voiced = /<d>[\s\S]*?<\/d>/i.test(promptText);
       const stale = !!translated && (translatedFor !== activeText || translatedTarget !== transTarget);
+      const optStale = !!optimized && optimizedFor !== activeText;
       const shotIn = (p) => {
         const e = p.episodes.find((x) => x.id === ep.id);
         return e ? e.shots.find((y) => y.id === shot.id) || null : null;
@@ -4766,6 +5172,31 @@ const CSS_DSH = `
           setTranslating(false);
         }
       };
+      const optimize = async () => {
+        const text = activeText.trim();
+        if (!text) { toast(T('shotsOptimizeEmpty')); return; }
+        setOptimizing(true);
+        try {
+          const r = await api('optimizePrompt', { text, projectId: project.id, episodeId: ep.id, shotId: shot.id });
+          setOptimized(str(r.text));
+          setOptimizedFor(text);
+        } catch (e) {
+          toast(String((e && e.message) || e));
+        } finally {
+          setOptimizing(false);
+        }
+      };
+      const applyOptimized = () => {
+        const text = optimized.trim();
+        if (!text) return;
+        mutate((p) => {
+          const s = shotIn(p);
+          if (s) s.videoPrompt = text;
+        });
+        setOptimized('');
+        setOptimizedFor('');
+        toast(T('shotsOptimizeApplied'));
+      };
 
       return h('article', { id: 'sdp-shot-' + shot.id, className: 'sdp-shot' },
         // 段头不再承担「点标题栏收起 / 展开」：片段始终展开，避免误点把正文收起来（0.28）。
@@ -4842,6 +5273,11 @@ const CSS_DSH = `
                   tiny: true, variant: 'primary', onClick: translate,
                   disabled: translating || !activeText.trim(),
                 }, translating ? T('shotsTranslating') : T('shotsTranslate')),
+                h(Btn, {
+                  tiny: true, onClick: optimize,
+                  disabled: optimizing || !activeText.trim(),
+                  title: T('promptsTabShotOptimize'),
+                }, optimizing ? T('shotsOptimizing') : T('shotsOptimize')),
               ),
             ),
             translated ? h('div', { className: 'sdp-translate' + (stale ? ' is-stale' : '') },
@@ -4862,6 +5298,26 @@ const CSS_DSH = `
                 className: 'sdp-translate-body',
                 lang: translatedTarget === 'en' ? 'en' : 'zh-CN',
               }, translated),
+            ) : null,
+            optimized ? h('div', { className: 'sdp-translate is-opt' + (optStale ? ' is-stale' : '') },
+              h('div', { className: 'sdp-translate-head' },
+                h('b', null, T('shotsOptimized')),
+                h('span', null, T('shotsOptimizeHint')),
+                optStale ? h('span', { className: 'sdp-translate-stale' }, T('shotsOptimizeStale')) : null,
+                h('button', {
+                  type: 'button', className: 'sdp-translate-copy',
+                  onClick: () => copyText(optimized),
+                }, T('copy')),
+                h('button', {
+                  type: 'button', className: 'sdp-translate-apply',
+                  onClick: applyOptimized,
+                }, T('shotsOptimizeApply')),
+                h('button', {
+                  type: 'button', className: 'sdp-translate-x', title: T('close'),
+                  onClick: () => { setOptimized(''); setOptimizedFor(''); },
+                }, '×'),
+              ),
+              h('div', { className: 'sdp-translate-body' }, optimized),
             ) : null,
           ),
           h(Field, {
@@ -5402,6 +5858,12 @@ const CSS_DSH = `
         headActions: h(Btn, { variant: 'primary', onClick: save }, T('save')),
       },
         h('div', { className: 'sdp-hint', style: { marginBottom: '12px' } }, T('settingsHint')),
+        h('div', { className: 'sdp-settings-sec' },
+          h('h4', null, T('settingsTextModelTitle')),
+          h('div', { className: 'sdp-settings-note' }, TF('settingsTextModel', {
+            model: (S.h3Info && S.h3Info.route) || S.textRoute || '—',
+          })),
+        ),
         section('image', T('settingsImage'),
           [h('label', null, T('settingsSize')),
           h(TextInput, { value: form.image.size, placeholder: '1024x1536 / 留空按类型', onChange: (v) => setSec('image', 'size', v) })]),
@@ -5481,40 +5943,279 @@ const CSS_DSH = `
       );
     }
 
+    // ============================================================
+    // 提示词设置（0.31）
+    // 六页：立项 / 设定资产 / 剧本 / 分镜 / 分镜优化 / 资产库（通用指令 + 每类资产一条规则）。
+    // 留空 = 宿主 prompts.js 里的内置默认，所以 settings.json 只存真改过的那几条。
+    // ============================================================
+    const PROMPT_TABS = [
+      { id: 'brief', label: 'promptsTabBrief', desc: 'promptsDescBrief', where: 'promptsWhereAgent' },
+      { id: 'bible', label: 'promptsTabBible', desc: 'promptsDescBible', where: 'promptsWhereAgent' },
+      { id: 'script', label: 'promptsTabScript', desc: 'promptsDescScript', where: 'promptsWhereAgent' },
+      { id: 'shots', label: 'promptsTabShots', desc: 'promptsDescShots', where: 'promptsWhereAgent' },
+      { id: 'shotOptimize', label: 'promptsTabShotOptimize', desc: 'promptsDescShotOptimize', where: 'promptsWherePlugin' },
+      { id: 'asset', label: 'promptsTabAsset', desc: 'promptsDescAsset', where: 'promptsWherePlugin' },
+      { id: 'style', label: 'promptsTabStyle', desc: 'promptsDescStyle', where: 'promptsWhereStyle' },
+    ];
+    // 资产库分类型的「规则」：文案用「角色 / 音色」这类说法（和资产库里的人物卡是同一类，只是这里按提示词口径叫）
+    const ASSET_PROMPT_KEYS = [
+      { kind: 'character', key: 'assetCharacter', label: 'promptsKindCharacter' },
+      { kind: 'scene', key: 'assetScene', label: 'promptsKindScene' },
+      { kind: 'prop', key: 'assetProp', label: 'promptsKindProp' },
+      { kind: 'storyboard', key: 'assetStoryboard', label: 'promptsKindStoryboard' },
+      { kind: 'voice', key: 'assetVoice', label: 'promptsKindVoice' },
+      { kind: 'variant', key: 'assetVariant', label: 'promptsKindVariant' },
+      { kind: 'other', key: 'assetOther', label: 'promptsKindOther' },
+    ];
+
+    /**
+     * 画风预设编辑器（0.33）：提示词设置 → 画风。一条 = 名字 + 画风描述。
+     * 自动保存（0.7 秒防抖），切页 / 关窗时把还没落盘的那一次补上。
+     */
+    function StyleEditor() {
+      const [draft, setDraft] = useState(null);
+      const [status, setStatus] = useState('');
+      const timer = useRef(0);
+      const pending = useRef(null);
+      useEffect(() => { if (!S.styles) loadStyles(); }, []);
+      useEffect(() => () => {
+        if (timer.current) clearTimeout(timer.current);
+        const p = pending.current;
+        pending.current = null;
+        if (p) saveStyles(p).catch(() => { /* 关窗时的补存失败不打扰 */ });
+      }, []);
+      const list = draft != null ? draft : stylePresets();
+      const commit = (next) => {
+        setDraft(next);
+        pending.current = next;
+        setStatus('saving');
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          timer.current = 0;
+          const p = pending.current;
+          pending.current = null;
+          if (!p) return;
+          saveStyles(p)
+            .then(() => setStatus('saved'))
+            .catch((e) => { setStatus(''); toast(String((e && e.message) || e)); });
+        }, 700);
+      };
+      const update = (i, patch) => commit(list.map((x, j) => (j === i ? Object.assign({}, x, patch) : x)));
+      const remove = (i) => commit(list.filter((x, j) => j !== i));
+      const add = () => commit(list.concat([{ id: uid('style'), name: '', prompt: '' }]));
+      const restore = () => commit(arr(S.styles && S.styles.defaults).map((x) => Object.assign({}, x)));
+      return h('div', { className: 'sdp-style-editor' },
+        list.length
+          ? list.map((x, i) => h('div', { className: 'sdp-style-row', key: x.id || i },
+            h('div', { className: 'sdp-style-rowhead' },
+              h(TextInput, { value: x.name, placeholder: T('styleNamePh'), onChange: (v) => update(i, { name: v }) }),
+              h(Btn, { tiny: true, onClick: () => remove(i) }, T('styleRemove')),
+            ),
+            h(TextArea, {
+              rows: 2, value: x.prompt, placeholder: T('stylePromptPh'),
+              onChange: (v) => update(i, { prompt: v }),
+            }),
+          ))
+          : h('div', { className: 'sdp-hint' }, T('styleEmpty')),
+        h('div', { className: 'sdp-pset-foot' },
+          h(Btn, { tiny: true, onClick: add }, T('styleAdd')),
+          h(Btn, { tiny: true, onClick: restore }, T('styleRestore')),
+          h('span', { className: 'sdp-pset-count' }, TF('stylePresetCount', { n: list.length })),
+          status === 'saving' ? h('span', { className: 'sdp-pset-status' }, T('saving')) : null,
+          status === 'saved' ? h('span', { className: 'sdp-pset-status' }, T('saved')) : null,
+        ),
+        h('div', { className: 'sdp-pset-note' }, T('styleSavedHint')),
+      );
+    }
+
+    function PromptSettingsModal() {
+      const tab = str(S.promptTab) || 'brief';
+      const assetKey = str(S.promptAssetKey) || 'assetCharacter';
+      // 草稿只放「这次打开窗口里改过的键」，没改的仍然读宿主值，省得两边打同步。
+      const [draft, setDraft] = useState({});
+      const [status, setStatus] = useState('');
+      // 换页时把「已保存」收掉：状态说的是当前这一条，不是上一次操作。
+      const setTab = (id) => { S.promptTab = id; setStatus(''); emit(); };
+      const setAssetKey = (key) => { S.promptAssetKey = key; setStatus(''); emit(); };
+      const taRef = useRef(null);
+      const timer = useRef(0);
+      const pending = useRef(null);
+      const close = () => { S.modal = null; emit(); };
+      useEffect(() => {
+        if (!S.prompts) loadPrompts();
+      }, []);
+      // 关窗时把还没落盘的那一次补上：自动保存只在输入停下 0.7 秒后才触发。
+      useEffect(() => () => {
+        if (timer.current) clearTimeout(timer.current);
+        const p = pending.current;
+        pending.current = null;
+        if (p) flushPromptSetting(p.key, p.text);
+      }, []);
+      const data = S.prompts;
+      if (!data) {
+        return h(Modal, { title: T('promptsTitle'), wide: true, onClose: close },
+          S.promptsError
+            ? h('div', null,
+              h('div', { className: 'sdp-warnbox' }, S.promptsError),
+              h('div', { style: { marginTop: '10px' } },
+                h(Btn, { tiny: true, onClick: () => { S.promptsError = ''; emit(); loadPrompts(); } }, T('retry'))),
+            )
+            : h(Spinner, { label: T('loading') }),
+        );
+      }
+      const stored = data.prompts || {};
+      const defaults = data.defaults || {};
+      const activeKey = tab === 'asset' ? assetKey : tab;
+      const isStyleTab = tab === 'style';
+      const valueOf = (k) => (draft[k] != null ? draft[k] : str(stored[k] || ''));
+      const text = valueOf(activeKey);
+      const changed = (k) => !!str(stored[k] || '').trim();
+      const setText = (k, v) => {
+        setDraft((d) => Object.assign({}, d, { [k]: v }));
+        pending.current = { key: k, text: v };
+        setStatus('saving');
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          timer.current = 0;
+          const p = pending.current;
+          pending.current = null;
+          if (p) flushPromptSetting(p.key, p.text).then((ok) => setStatus(ok ? 'saved' : ''));
+        }, 700);
+      };
+      const insertVar = (name) => {
+        const el = taRef.current;
+        const at = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+        const token = '{{' + name + '}}';
+        setText(activeKey, text.slice(0, at) + token + text.slice(at));
+        if (el) {
+          setTimeout(() => {
+            try { el.focus(); el.selectionStart = el.selectionEnd = at + token.length; } catch { /* 忽略 */ }
+          }, 0);
+        }
+      };
+      // 一个分组里任何一条被改过就打个点，不用逐页点开找。
+      const groupChanged = (t) => (t.id === 'asset'
+        ? ['assetSystem'].concat(ASSET_PROMPT_KEYS.map((x) => x.key)).some(changed)
+        : t.id === 'style' ? styleChanged() : changed(t.id));
+      // 画风整组是数组：和内置那一组一样就算「内置默认」。
+      const styleChanged = () => {
+        const def = arr(S.styles && S.styles.defaults);
+        return JSON.stringify(stylePresets()) !== JSON.stringify(def);
+      };
+      const meta = PROMPT_TABS.find((t) => t.id === tab) || PROMPT_TABS[0];
+      const vars = arr((data.placeholders || {})[activeKey]);
+      const nav = h('div', { className: 'sdp-pset-nav', role: 'tablist' },
+        PROMPT_TABS.map((t) => h('button', {
+          key: t.id, type: 'button', role: 'tab', 'aria-selected': tab === t.id,
+          className: 'sdp-pset-tab' + (tab === t.id ? ' is-on' : ''),
+          title: groupChanged(t) ? T('promptsChanged') : undefined,
+          onClick: () => setTab(t.id),
+        },
+          h('span', null, T(t.label)),
+          groupChanged(t) ? h('span', { className: 'sdp-pset-dot', 'aria-hidden': 'true' }) : null,
+        )),
+      );
+      const kinds = tab === 'asset'
+        ? h('div', { className: 'sdp-pset-kinds' },
+          ASSET_PROMPT_KEYS.map((it) => h('button', {
+            key: it.key, type: 'button',
+            className: 'sdp-pset-kind' + (assetKey === it.key ? ' is-on' : ''),
+            onClick: () => setAssetKey(it.key),
+          }, T(it.label))),
+          h('span', { className: 'sdp-pset-kindsep', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'sdp-pset-kind' + (assetKey === 'assetSystem' ? ' is-on' : ''),
+            onClick: () => setAssetKey('assetSystem'),
+          }, T('promptsAssetSystem')),
+        )
+        : null;
+      return h(Modal, {
+        title: T('promptsTitle'), wide: true, onClose: close,
+        headActions: h('span', { className: 'sdp-pset-status' },
+          status === 'saving' ? T('saving')
+            : status === 'saved' ? T('saved')
+              : ((isStyleTab ? styleChanged() : changed(activeKey)) ? T('promptsCustomState') : T('promptsBuiltinState'))),
+      },
+        h('div', { className: 'sdp-pset' },
+          nav,
+          h('div', { className: 'sdp-pset-body' },
+            h('div', { className: 'sdp-pset-head' },
+              h('div', { style: { minWidth: '0' } },
+                h('div', { className: 'sdp-pset-title' }, T(meta.label)),
+                h('div', { className: 'sdp-pset-sub' }, T(meta.desc)),
+              ),
+              h('div', { className: 'sdp-pset-where' }, T(meta.where)),
+            ),
+            kinds,
+            isStyleTab
+              ? h(StyleEditor)
+              : h(React.Fragment, null,
+                vars.length
+                  ? h('div', { className: 'sdp-pset-vars' },
+                    h('span', null, T('promptsVarsLabel')),
+                    vars.map((v) => h('button', {
+                      key: v, type: 'button', className: 'sdp-pset-var',
+                      title: T('promptsVarInsert'), onClick: () => insertVar(v),
+                    }, '{{' + v + '}}')),
+                  )
+                  : null,
+                h(TextArea, {
+                  inputRef: taRef, value: text, rows: 15,
+                  placeholder: T('promptsEmptyHint'),
+                  onChange: (v) => setText(activeKey, v),
+                }),
+                // 空着的时候把「现在就按这条走」的内置默认摊开，省得用户点开才知道默认写了什么。
+                text.trim() ? null : h('div', { className: 'sdp-pset-default' },
+                  h('div', { className: 'sdp-pset-default-label' }, T('promptsBuiltinPreview')),
+                  h('div', { className: 'sdp-pset-default-body' }, str(defaults[activeKey] || '')),
+                ),
+                h('div', { className: 'sdp-pset-foot' },
+                  h(Btn, { tiny: true, onClick: () => setText(activeKey, str(defaults[activeKey] || '')) }, T('promptsLoadDefault')),
+                  h(Btn, { tiny: true, onClick: () => setText(activeKey, '') }, T('promptsReset')),
+                  h(Btn, { tiny: true, onClick: () => copyText(text) }, T('copy')),
+                  h('span', { className: 'sdp-pset-count' }, TF('promptsCount', { n: text.length })),
+                ),
+                h('div', { className: 'sdp-pset-note' }, T('promptsAgentHint')),
+              ),
+          ),
+        ),
+      );
+    }
+
+    // 导入后的自动完善阶段：顺序与宿主 autofill.js 一致，标签沿用左侧阶段栏的叫法。
+    const NOVEL_AUTOFILL_STAGES = [
+      { id: 'brief', label: 'stageBrief' },
+      { id: 'bible', label: 'stageBible' },
+      { id: 'assets', label: 'stageAssets' },
+      { id: 'script', label: 'stageScript' },
+      { id: 'shots', label: 'stageShots' },
+      { id: 'shotOptimize', label: 'novelAutoFillShot' },
+    ];
+
     function NovelModal() {
       const [text, setText] = useState(S.novelText || '');
       const [title, setTitle] = useState(S.novelTitle || '');
       const [createEpisodes, setCreateEpisodes] = useState(true);
-      const [h3, setH3] = useState(false);
-      const [h3Count, setH3Count] = useState(1);
-      const [h3Info, setH3Info] = useState(S.h3Info || null);
-      const touched = useRef(false);
-      const mounted = useRef(true);
+      // 导入时顺手定画风 / 画幅（0.33）：画风写进设定集的视觉总锚，画幅写进立项。
+      // 画风默认显示当前项目已经用的那一条预设；不选就一直保留原值。
+      const curBrief = (S.project && S.project.brief) || {};
+      const curAnchor = str(S.project && S.project.bible && S.project.bible.styleAnchor).trim();
+      const curPreset = stylePresets().find((x) => str(x.prompt).trim() === curAnchor);
+      const [styleTouch, setStyleTouch] = useState(null);
+      const styleId = styleTouch != null ? styleTouch : (curPreset ? curPreset.id : '');
+      const [aspect, setAspect] = useState(() => (SHOT_RATIOS.indexOf(str(curBrief.aspect)) >= 0 ? str(curBrief.aspect) : '9:16'));
+      const [auto, setAuto] = useState(true);
+      const [stages, setStages] = useState(() => NOVEL_AUTOFILL_STAGES.reduce((acc, it) => {
+        acc[it.id] = true;
+        return acc;
+      }, {}));
+      const [scope, setScope] = useState('all');
       const [busy, setBusy] = useState(false);
       const fileRef = useRef(null);
-      const h3Ready = !!(h3Info && h3Info.model && h3Info.skill);
-      const loadH3Info = () => {
-        setH3Info(null);
-        api('h3Info').then((r) => {
-          if (!mounted.current) return;
-          S.h3Info = r;
-          setH3Info(r);
-        }).catch((e) => {
-          if (!mounted.current) return;
-          // 旧宿主 / 重启窗口里 RPC 会 400：把错误落到 h3Info，不能永远停在「加载中」。
-          const failed = { model: false, skill: false, error: String((e && e.message) || e) };
-          S.h3Info = failed;
-          setH3Info(failed);
-        });
-      };
-      useEffect(() => {
-        mounted.current = true;
-        loadH3Info();
-        return () => { mounted.current = false; };
-      }, []);
-      useEffect(() => {
-        if (h3Ready && !touched.current) setH3(true);
-      }, [h3Ready]);
+      const picked = NOVEL_AUTOFILL_STAGES.filter((it) => stages[it.id]).map((it) => it.id);
+      const model = (S.h3Info && S.h3Info.route) || S.textRoute || '';
+      useEffect(() => { if (!S.styles) loadStyles(); }, []);
       const onFile = (e) => {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
@@ -5529,31 +6230,30 @@ const CSS_DSH = `
       const run = async () => {
         if (!text.trim()) { toast(T('novelNoText')); return; }
         setBusy(true);
-        let imported = null;
         try {
           S.novelText = text; S.novelTitle = title;
-          imported = await api('novelImport', { id: S.project.id, text, title: title || S.project.name, createEpisodes });
+          const imported = await api('novelImport', {
+            id: S.project.id, text, title: title || S.project.name, createEpisodes,
+            styleId, aspect, stages: auto ? picked : [], scope,
+          });
           if (imported.project) replaceProject(imported.project);
           await refreshProjects();
+          if (imported.job) {
+            S.jobs = [imported.job].concat(arr(S.jobs).filter((j) => j.id !== imported.job.id));
+            ensureJobPolling();
+          }
           const target = imported.project && imported.project.episodes.find((e) => e.chapterIndex === 1);
-          if (target) { S.episodeId = target.id; S.stage = 'script'; }
+          if (target) {
+            S.episodeId = target.id;
+            S.stage = auto && picked.includes('brief') ? 'brief' : 'script';
+          }
+          toast(imported.job
+            ? T('novelStarted')
+            : TF('novelImported', { n: (imported.chapters || []).length, m: imported.created || 0 }));
           S.modal = null;
           emit();
         } catch (e) {
           toast(String((e && e.message) || e));
-          setBusy(false);
-          return;
-        }
-        try {
-          if (h3 && h3Ready) {
-            const n = Math.max(1, Math.min(50, Number(h3Count) || 1));
-            const started = await runJob('h3Generate', { projectId: imported.project.id, count: n });
-            toast(started && started.job ? TF('h3Started', { n }) : TF('novelImported', { n: (imported.chapters || []).length, m: imported.created || 0 }));
-          } else {
-            toast(TF('novelImported', { n: (imported.chapters || []).length, m: imported.created || 0 }));
-          }
-        } catch (e) {
-          toast(T('h3ImportOk') + String((e && e.message) || e));
         } finally {
           setBusy(false);
         }
@@ -5561,8 +6261,8 @@ const CSS_DSH = `
       return h(Modal, {
         title: T('novelTitle'), onClose: () => { S.modal = null; emit(); },
         headActions: h(Btn, {
-          variant: 'primary', onClick: run, disabled: busy || (h3 && !h3Ready),
-        }, busy ? T('loading') : (h3 && h3Ready ? T('h3Run') : T('novelImport'))),
+          variant: 'primary', onClick: run, disabled: busy,
+        }, busy ? T('loading') : (auto && picked.length ? T('novelImportAuto') : T('novelImport'))),
       },
         h('div', { className: 'sdp-hint', style: { marginBottom: '10px' } }, T('novelHint')),
         h(Field, { label: T('novelName') },
@@ -5571,38 +6271,72 @@ const CSS_DSH = `
         h(Field, { label: T('novelText') },
           h(TextArea, { value: text, rows: 12, placeholder: T('novelTextPh'), onChange: setText }),
         ),
-        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+        h('div', { className: 'sdp-novel-row' },
           h(Btn, { onClick: () => fileRef.current && fileRef.current.click() }, T('novelFile')),
           h('input', { ref: fileRef, type: 'file', accept: '.txt,.md,text/plain', style: { display: 'none' }, onChange: onFile }),
           h('label', { className: 'sdp-checkline' },
             h('input', { type: 'checkbox', checked: createEpisodes, onChange: (e) => setCreateEpisodes(e.target.checked) }),
             T('novelCreateEpisodes'),
           ),
-        ),
-        h('div', { className: 'sdp-h3box' },
-          h('label', { className: 'sdp-checkline' },
-            h('input', {
-              type: 'checkbox', checked: h3, disabled: !h3Ready,
-              onChange: (e) => { touched.current = true; setH3(e.target.checked); },
-            }),
-            T('h3Mode'),
+          h('span', { className: 'sdp-novel-spec-gap', 'aria-hidden': 'true' }),
+          h('label', { className: 'sdp-novel-spec-item' },
+            h('span', { className: 'sdp-novel-spec-label' }, T('novelStyle')),
+            h(Select, { label: T('novelStyle'), value: styleId, onChange: setStyleTouch, options: styleOptions() }),
           ),
-          h('div', { className: 'sdp-hint' }, h3Ready
-            ? T('h3ModeHint')
-            : (h3Info ? (h3Info.error || T('h3Unavailable')) : T('loading'))),
-          (!h3Ready && h3Info)
-            ? h('div', { style: { marginTop: '6px' } }, h(Btn, { tiny: true, onClick: loadH3Info }, T('h3Retry')))
-            : null,
-          h3 && h3Ready
-            ? h('div', { style: { marginTop: '8px', maxWidth: '220px' } },
-              h(Field, { label: T('h3Count') },
-                h(TextInput, {
-                  type: 'number', min: 1, max: 50, value: String(h3Count),
-                  onChange: (v) => setH3Count(Math.max(1, Math.min(50, Number(v) || 1))),
-                }),
+          h('label', { className: 'sdp-novel-spec-item' },
+            h('span', { className: 'sdp-novel-spec-label' }, T('novelAspect')),
+            h(Select, {
+              label: T('novelAspect'), value: aspect, onChange: setAspect,
+              options: SHOT_RATIOS.map((r) => ({ value: r, label: NOVEL_ASPECT_LABEL[r] || r })),
+            }),
+          ),
+        ),
+        h('div', { className: 'sdp-hint', style: { margin: '6px 0 8px' } }, T('novelSpecHint')),
+        stylePresets().length ? null : h('div', { className: 'sdp-hint', style: { margin: '-4px 0 8px' } }, T('novelStyleEmpty')),
+        h('div', { className: 'sdp-autofill' },
+          h('label', { className: 'sdp-checkline sdp-autofill-toggle' },
+            h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }),
+            h('b', null, T('novelAutoFill')),
+          ),
+          auto ? h(React.Fragment, null,
+            h('div', { className: 'sdp-autofill-head' },
+              h('span', null, T('novelAutoFillStages')),
+              h('div', { className: 'sdp-autofill-head-actions' },
+                h('button', {
+                  type: 'button', className: 'sdp-autofill-mini',
+                  onClick: () => setStages(NOVEL_AUTOFILL_STAGES.reduce((acc, it) => { acc[it.id] = true; return acc; }, {})),
+                }, T('novelAutoFillAll')),
+                h('button', {
+                  type: 'button', className: 'sdp-autofill-mini',
+                  onClick: () => setStages(NOVEL_AUTOFILL_STAGES.reduce((acc, it) => { acc[it.id] = false; return acc; }, {})),
+                }, T('novelAutoFillNone')),
               ),
-            )
-            : null,
+            ),
+            h('div', { className: 'sdp-autofill-grid' }, NOVEL_AUTOFILL_STAGES.map((it) => h('label', {
+              key: it.id, className: 'sdp-checkline',
+            },
+              h('input', {
+                type: 'checkbox', checked: !!stages[it.id],
+                onChange: (e) => setStages((s) => Object.assign({}, s, { [it.id]: e.target.checked })),
+              }),
+              T(it.label),
+            ))),
+            h('div', { className: 'sdp-autofill-scope' },
+              h('span', null, T('novelAutoFillScope')),
+              h(Select, {
+                value: scope, onChange: setScope,
+                options: [
+                  { value: 'all', label: T('novelAutoFillScopeAll') },
+                  { value: 'first', label: T('novelAutoFillScopeFirst') },
+                ],
+              }),
+            ),
+            model
+              ? h('div', { className: 'sdp-hint' }, TF('novelAutoFillHint', { model }))
+              : h('div', { className: 'sdp-warnbox' }, T('autofillNeedModel')),
+            h('div', { className: 'sdp-hint' }, T('novelAutoFillAssetNote')),
+            h('div', { className: 'sdp-warnbox' }, T('novelAutoFillWarn')),
+          ) : null,
         ),
       );
     }
@@ -5886,7 +6620,20 @@ const CSS_DSH = `
         S.stage = 'script';
         emit();
       };
+      const autoJob = arr(S.jobs).find((j) => j.kind === 'autofill'
+        && j.projectId === project.id && j.status === 'running');
       const notices = h(React.Fragment, null,
+        autoJob ? h('div', { className: 'sdp-banner sdp-autofill-banner' },
+          h('div', { style: { flex: '1 1 100%' } },
+            h('b', null, T('autofillTitle')),
+            h('div', null, TF('autofillProgress', {
+              p: Math.round(num(autoJob.progress, 0) * 100),
+              msg: autoJob.message || '',
+            })),
+            h('div', { className: 'sdp-bar', style: { margin: '8px 0 0' } },
+              h('i', { style: { width: Math.round(num(autoJob.progress, 0) * 100) + '%' } })),
+          ),
+        ) : null,
         S.conflict ? h('div', { className: 'sdp-banner' },
           h('div', null, h('b', null, T('conflictTitle')), h('div', null, T('conflictBody'))),
           h('div', { className: 'sdp-banner-actions' },
@@ -5939,6 +6686,7 @@ const CSS_DSH = `
           h('div', { className: 'sdp-actions' },
             h('span', { className: 'sdp-statusline' }, saveLabel),
             h(Btn, { onClick: () => { S.modal = 'novel'; emit(); } }, T('novel')),
+            h(Btn, { onClick: openPrompts }, T('prompts')),
             h(Btn, { onClick: () => { S.modal = 'settings'; emit(); loadSettings(); } }, T('settings')),
             h(Btn, { onClick: () => { S.help = !S.help; emit(); } }, '?'),
           ),
@@ -5958,6 +6706,7 @@ const CSS_DSH = `
           ),
         ),
         S.modal === 'settings' ? h(SettingsModal) : null,
+        S.modal === 'prompts' ? h(PromptSettingsModal) : null,
         S.modal === 'novel' ? h(NovelModal) : null,
         S.modal === 'manage' ? h(ManageModal) : null,
         S.modal === 'assetPick' ? h(AssetPickerModal) : null,

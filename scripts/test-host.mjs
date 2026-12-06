@@ -55,7 +55,7 @@ assert.deepEqual(routes.map((r) => r.path).sort(), [
 for (const name of [
   'sdp_list_projects', 'sdp_create_project', 'sdp_get_project', 'sdp_get_episode',
   'sdp_update_project', 'sdp_update_episode', 'sdp_manage_episodes', 'sdp_assets',
-  'sdp_import_novel', 'sdp_status', 'sdp_export',
+  'sdp_import_novel', 'sdp_autofill', 'sdp_status', 'sdp_export',
   'sdp_generate_video', 'sdp_shot_tts', 'sdp_render', 'sdp_timeline',
 ]) {
   assert.ok(tools.has(name), 'tool missing: ' + name);
@@ -1008,6 +1008,122 @@ assert.ok(fillCalls[0].system && fillCalls[0].system.includes('prompt'), 'system
 const fillContent = fillCalls[0].messages[0].content;
 assert.equal(fillContent[0].type, 'text');
 assert.ok(fillContent.some((b) => b.type === 'image'), 'image attached because the model declares image input');
+
+// 15.5 提示词设置（0.31）：设置分区、自定义提示词真的进 system、agent 工具能读写
+const promptMeta = await rpc('promptsGet');
+for (const key of ['brief', 'bible', 'script', 'shots', 'shotOptimize', 'assetSystem',
+  'assetCharacter', 'assetScene', 'assetProp', 'assetStoryboard', 'assetVoice', 'assetVariant', 'assetOther']) {
+  assert.equal(typeof promptMeta.defaults[key], 'string', 'builtin default missing: ' + key);
+  assert.equal(promptMeta.prompts[key], '', 'prompts start empty (= builtin): ' + key);
+  assert.ok(Array.isArray(promptMeta.placeholders[key]), 'placeholder list missing: ' + key);
+}
+assert.ok(promptMeta.defaults.brief.includes('{{projectName}}'), 'builtin brief prompt keeps its variables');
+assert.ok(promptMeta.defaults.assetVoice.includes('音色'), 'builtin voice rule present');
+const savedPrompt = await run('sdp_prompts', { action: 'set', key: 'assetCharacter', text: 'MARKER-CHAR {{name}} :: 只写轮廓。' });
+assert.match(savedPrompt.text, /已更新 assetCharacter/);
+await run('sdp_prompts', { action: 'set', key: 'assetSystem', text: 'MARKER-SYS 通用指令。' });
+const afterSet = await rpc('promptsGet');
+assert.equal(afterSet.prompts.assetCharacter, 'MARKER-CHAR {{name}} :: 只写轮廓。', 'custom prompt persisted');
+assert.ok(afterSet.prompts.assetScene === '', 'other prompt keys untouched (single-key merge)');
+const promptRead = await run('sdp_prompts', { action: 'get', key: 'assetCharacter' });
+assert.match(promptRead.text, /MARKER-CHAR/, 'agent tool reads the custom prompt');
+assert.match(promptRead.text, /自定义/, 'agent tool marks it custom');
+const promptList = await run('sdp_prompts', { action: 'list' });
+assert.match(promptList.text, /assetVoice/, 'list shows every key');
+assert.match(promptList.text, /已自定义/, 'list marks the edited key');
+
+// 自定义的角色规则替换掉内置那条，{{name}} 换成资产名，草稿也带上
+fillCalls.length = 0;
+const filledCustom = await rpc('assetFillPrompt', { projectId: pid, assetId: addA.assetId });
+assert.equal(filledCustom.text, 'FILLED BY DEFAULT MODEL');
+const customCall = fillCalls[fillCalls.length - 1];
+const customSystem = customCall.messages[0].content[0].text;
+assert.match(customSystem, /MARKER-CHAR 林小满/, 'custom rule rendered with the asset name');
+assert.equal(customSystem.includes('Character reference sheet of'), false, 'custom rule replaces the builtin one');
+assert.match(customCall.system, /MARKER-SYS/, 'custom global instruction reaches the system slot');
+await run('sdp_prompts', { action: 'reset', key: 'assetCharacter' });
+await run('sdp_prompts', { action: 'reset', key: 'assetSystem' });
+assert.equal((await rpc('promptsGet')).prompts.assetCharacter, '', 'reset clears back to builtin');
+const restoredCall = (await rpc('assetFillPrompt', { projectId: pid, assetId: addA.assetId }), fillCalls[fillCalls.length - 1]);
+assert.match(restoredCall.messages[0].content[0].text, /Character reference sheet of 林小满/, 'builtin rule comes back after reset');
+
+// 15.6 画风预设（0.33）：设置里整组存、导入小说写进立项、工具能读写
+const styles0 = await rpc('stylesGet');
+assert.ok(Array.isArray(styles0.presets) && styles0.presets.length >= 4, 'builtin style presets ship');
+assert.ok(styles0.presets.every((s) => s.id && s.name && s.prompt), 'style preset needs id / name / prompt');
+assert.deepEqual(styles0.presets, styles0.defaults, 'empty settings fall back to the builtin styles');
+const savedStyles = await rpc('stylesSave', {
+  presets: [
+    { id: 'ink', name: '水墨测试', prompt: 'STYLE-MARKER 宣纸与墨色。' },
+    { id: 'ink', name: '重名第二条', prompt: '重名 id 会被去重。' },
+    { name: '只有名字' },
+  ],
+});
+assert.equal(savedStyles.presets.length, 3, 'three styles saved');
+assert.notEqual(savedStyles.presets[0].id, savedStyles.presets[1].id, 'duplicate ids are made unique');
+assert.equal(savedStyles.presets[0].name, '水墨测试');
+assert.equal(savedStyles.presets[2].name, '只有名字', 'name-only preset kept (empty prompt allowed)');
+assert.deepEqual((await rpc('promptsGet')).styles, undefined, 'styles are not mixed into prompts');
+
+// 导入小说时选画风 + 画幅 → 画风写进设定集视觉总锚（= 立项画风），画幅写进立项
+const styleProject = (await rpc('projectCreate', { name: '画风测试' })).project;
+const styleImport = await rpc('novelImport', {
+  id: styleProject.id,
+  text: '第1章 起点\n林小雨在雨里等车。\n第2章 转折\n她决定离开。',
+  styleId: 'ink', aspect: '16:9',
+});
+assert.equal(styleImport.chapters.length, 2, 'two chapters imported');
+assert.equal(styleImport.created, 1, 'first chapter reuses the placeholder episode');
+const styleProj = await store.readProject(styleProject.id);
+assert.equal(styleProj.bible.styleAnchor, 'STYLE-MARKER 宣纸与墨色。', 'picked style lands in the bible style anchor');
+assert.equal(styleProj.brief.aspect, '16:9', 'picked aspect lands in the brief');
+assert.equal(Object.prototype.hasOwnProperty.call(styleProj.brief, 'style'), false, 'no separate brief.style any more');
+assert.equal(Object.prototype.hasOwnProperty.call(styleProj.brief, 'resolution'), false, 'no brief.resolution any more');
+const styleProjectText = await run('sdp_get_project', { projectId: styleProject.id });
+assert.match(styleProjectText.text, /画风 \/ 风格锚：STYLE-MARKER/, 'project view shows the style anchor as the art style');
+
+// agent 工具：画风就是 bible.styleAnchor，只改这一处
+await run('sdp_update_project', {
+  projectId: styleProject.id,
+  bible: { styleAnchor: '重写的画风' },
+});
+assert.equal((await store.readProject(styleProject.id)).bible.styleAnchor, '重写的画风');
+
+// 整项目保存一轮：画风不丢
+const styleRoundTripProject = await store.readProject(styleProject.id);
+const styleSaved = await rpc('projectSave', {
+  id: styleProject.id, project: styleRoundTripProject, baseRev: styleRoundTripProject.rev,
+});
+assert.equal(styleSaved.project.bible.styleAnchor, '重写的画风');
+
+// 空数组 = 恢复内置那一组
+const styleRestored = await rpc('stylesSave', { presets: [] });
+assert.deepEqual(styleRestored.presets, styles0.defaults, 'empty presets restore the builtin styles');
+
+// 分镜优化：模板变量渲染 + 只返回文本、不写回项目
+await run('sdp_prompts', { action: 'set', key: 'shotOptimize', text: 'OPT {{title}} / {{duration}}s / {{aspect}} / {{refs}} refs' });
+const optEp = (await store.readProject(pid)).episodes[0];
+const optShot = optEp.shots[0];
+const beforeOpt = optShot.videoPrompt;
+fillCalls.length = 0;
+const opt = await rpc('optimizePrompt', {
+  text: beforeOpt, projectId: pid, episodeId: optEp.id, shotId: optShot.id,
+});
+assert.equal(opt.text, 'FILLED BY DEFAULT MODEL', 'optimize returns the model text');
+const optCall = fillCalls[fillCalls.length - 1];
+assert.match(optCall.system, /^OPT /, 'custom shot-optimize template is the system prompt');
+assert.match(optCall.system, new RegExp('' + Math.round(optShot.duration) + 's'), 'duration is rendered into the template');
+assert.match(optCall.messages[0].content[0].text, /参考提示词原文/, 'original prompt is sent as the user message');
+assert.equal((await store.readProject(pid)).episodes[0].shots[0].videoPrompt, beforeOpt, 'optimize never writes back');
+await run('sdp_prompts', { action: 'reset', key: 'shotOptimize' });
+const optEmpty = mockRes();
+await routes.find((r) => r.path.endsWith('/rpc')).handler(mockReq({
+  body: Buffer.from(JSON.stringify({ method: 'optimizePrompt', args: { text: '  ' } })),
+}), optEmpty);
+assert.equal(optEmpty.statusCode, 400, 'empty prompt optimize must fail');
+const badPromptKey = await run('sdp_prompts', { action: 'set', key: 'nope', text: 'x' });
+assert.equal(badPromptKey.ok, false, 'unknown prompt key must fail');
+console.log('prompt settings ok');
 
 // AI 翻译：只返回译文，绝不写回参考提示词
 const beforeTranslate = (await store.readProject(pid)).episodes[0].shots[0].videoPrompt;

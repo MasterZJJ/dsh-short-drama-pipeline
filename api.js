@@ -11,6 +11,8 @@
  * Keys never leave the host. Failures surface as readable Chinese errors.
  */
 
+import { buildAssetPrompt } from './prompts.js';
+
 export function joinApi(base, suffix) {
   const b = String(base || '').trim().replace(/\/+$/, '');
   if (!b) return '';
@@ -163,36 +165,13 @@ export async function synthesizeSpeech(settings, { text, voice, instructions }) 
   return { buffer, mime };
 }
 
-const KIND_RULES = {
-  character: 'Character reference sheet of {name}. Describe face structure, hair, age, build, wardrobe, expression and light. Single subject, neutral expression, plain neutral background, 2:3, visible skin texture, no text.',
-  scene: 'Empty location reference sheet of {name}. Describe space, layout, materials, furniture, light direction and time of day. No people, no text, 16:9.',
-  variant: 'Variant sheet of the same subject as {name}: a different camera angle of a location, another state / detail of a prop, or another expression / outfit / angle of a character. Describe exactly what this variant shows (camera height and direction; the prop state: open / closed, full / empty, front / back, close-up detail; or the expression / wardrobe and its angle) and keep identity, materials, colour, wear, layout and light identical to the main card. One subject, no text.',
-  angle: 'Alternate camera angle of the same location as {name}. Describe camera height, direction and lens, what is visible from this angle, and keep the layout, furniture, materials and light direction identical to the main scene. Empty set, no people, no text, 16:9.',
-  prop: 'Prop reference sheet of {name}. Describe material, scale, wear, colour and one clear angle. Single object, neutral background, no text, 1:1.',
-  storyboard: 'Storyboard frame of {name}. Describe camera height and angle, lens and composition, subject blocking, foreground/background, light direction and the key props in frame. One frame, no panel borders, no text, no captions.',
-  other: 'Reference sheet of {name}. Describe exactly what is needed as a single subject on a neutral background, no text.',
-  voice: '用中文写一段可直接交给 TTS 的声音设定：音色、年龄感、发声位置、语速、口音、气声与尾音习惯，最后附一句试听文本。不要写成图片提示词。',
-};
-
-export function buildFillPrompt({ kind, name, desc, styleAnchor, projectName, hasImage, draft }) {
-  const rule = (KIND_RULES[kind] || KIND_RULES.other).replace(/\{name\}/g, name || '未命名');
-  const lines = [
-    'You are a prompt engineer for a Chinese short-drama production pipeline using MiniMax H3 reference images.',
-    'Return ONLY the prompt text. No quotes, no markdown fence, no explanation. English, one paragraph, at most 110 words.',
-    kind === 'voice' ? 'Use Chinese for voice cards.' : 'Use English for image prompts.',
-    'Rule for this asset kind: ' + rule,
-    projectName ? 'Project: ' + projectName : '',
-    styleAnchor ? 'Project visual anchor (must stay consistent): ' + styleAnchor : '',
-    'Asset name: ' + (name || ''),
-    desc ? 'Canonical description from the bible (do not contradict it): ' + desc : '',
-    draft
-      ? 'The user already typed this draft. Keep its intent, subject and any specifics; expand it into a complete production prompt. Do not swap the subject or invent a different scene: ' + draft
-      : '',
-    hasImage
-      ? 'An attached reference image is the source of truth for identity. Describe what is actually visible: face, hair, build, wardrobe, materials, light and background. Do not redesign the subject or invent a different face.'
-      : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.',
-  ];
-  return lines.filter(Boolean).join('\n');
+/**
+ * 资产补词的 system 提示词：通用指令 + 分类型规则 + 上下文行。
+ * 具体规则与变量在 prompts.js（0.31 起可在「提示词设置 → 资产库」里改），这里只留一个默认入口，
+ * 没有 settings 时就是内置默认（测试与旧调用方不用改签名）。
+ */
+export function buildFillPrompt(opts) {
+  return buildAssetPrompt(Object.assign({ settings: null }, opts)).system;
 }
 
 export async function fillPrompt(settings, { kind, name, desc, styleAnchor, projectName, imageBuffer, imageMime, draft }) {
@@ -204,7 +183,7 @@ export async function fillPrompt(settings, { kind, name, desc, styleAnchor, proj
   if (!baseUrl || !model) throw new Error('识图/文本补全接口未配置：请在「设置 → 识图」填写 Base URL 与模型（可与生图同一 base）');
   const url = joinApi(baseUrl, '/chat/completions');
   const hasImage = !!(imageBuffer && imageBuffer.length);
-  const system = buildFillPrompt({ kind, name, desc, styleAnchor, projectName, hasImage, draft });
+  const system = buildAssetPrompt({ settings, kind, name, desc, styleAnchor, projectName, hasImage, draft }).system;
   const userText = hasImage
     ? '请根据这张参考图，按规则写出提示词。'
     : '请根据设定集描述，按规则写出提示词。';
