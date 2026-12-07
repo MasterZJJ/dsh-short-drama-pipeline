@@ -16,7 +16,7 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 /** 设置里的提示词键：顺序 = 弹窗里的标签顺序（资产库的分类型排在最后）。 */
 export const PROMPT_KEYS = [
   'brief', 'bible', 'script', 'shots', 'shotOptimize',
-  'assetSystem', 'assetCharacter', 'assetScene', 'assetProp', 'assetStoryboard', 'assetVoice', 'assetVariant', 'assetOther',
+  'assetSystem', 'assetCharacter', 'assetScene', 'assetSceneAngle', 'assetProp', 'assetStoryboard', 'assetVoice', 'assetVariant', 'assetOther',
 ];
 
 /** 资产卡的提示词键：与 store 的资产类型一一对应（变体 / 角度复用主卡类型的键）。 */
@@ -49,7 +49,7 @@ export const BUILTIN_PROMPTS = {
     '- characters.desc 只写可见外观：年龄 / 发型 / 面部标记 / 服装 / 体型 / 常见姿态；不写性格、不写背景故事。',
     '- scenes.desc 写空间类型、3-5 件固定物、光源位置与方向、出入口、时代锚；不写人物。',
     '- props.desc 写材质、尺寸参照、颜色纹理、新旧状态、关键特征。',
-    '- voices.desc 写六维音色：性别 / 音高 / 音质 / 语速 / 气口 / 年龄感 / 口音；ttsText 是 8-12 字中性试听句。',
+    '- voices.desc 写六维音色：性别 / 音高 / 音质 / 语速 / 气口 / 年龄感 / 口音；ttsText 是 20–26 个汉字、约 6–10 秒的中性试听句（1–2 句，不含人名地名、不用剧情台词）。',
     '- styleAnchor 是全片视觉总锚：一段简短描述、不超过 200 字（可写色调、光线、质感、镜头语言、时代感），后面每一条生图提示词都要服从它。',
     '- styleAnchor：已有总锚写了画风就沿用它，不要换成另一种风格；空着再自定。',
     '已知：项目名 {{projectName}}；梗概 {{logline}}；类型 {{genre}}；已有总锚 {{styleAnchor}}。',
@@ -98,13 +98,119 @@ export const BUILTIN_PROMPTS = {
   ].join('\n'),
 
   assetCharacter: 'Character reference sheet of {{name}}. Describe face structure, hair, age, build, wardrobe, expression and light. Single subject, neutral expression, plain neutral background, 2:3, visible skin texture, no text.',
-  assetScene: 'Empty location reference sheet of {{name}}. Describe space, layout, materials, furniture, light direction and time of day. No people, no text, 16:9.',
+  assetScene: [
+    'Bird’s-eye high-angle interior photograph of {{name}} — camera mounted high in one ceiling corner, tilted down at 45–60° across the entire room.',
+    'A single wide photographic panorama, not a floor plan and not a front elevation.',
+    'The floor fills at least the lower 60% of the frame and recedes to the far wall; the ceiling is visible only at the top edge (no more than the top 15%); show three walls, all entrances / exits and windows, and the fixed furniture / equipment described in the scene, with their positions, proportions, materials and colours.',
+    'Wide-angle 24mm lens, deep focus, whole room in one frame.',
+    'Only the furniture and equipment described in the scene — do not add chairs, workstations, extra monitors or props the scene does not mention.',
+    'One light direction, one time of day, consistent wall / floor finishes and palette. No people, no text, no signage, no watermark.',
+  ].join(' '),
+  // 0.38：场景标准机位固定 3 张，不再让模型规划。这条只作为三张卡共用的补充规则，
+  // 追加在每张卡的内置提示词后面；留空仍用下面这句。
+  assetSceneAngle: [
+    'Match the camera height and direction named above exactly; do not blend two views into one frame.',
+    'No split panels, no collage, no captions, no arrows.',
+  ].join(' '),
   assetProp: 'Prop reference sheet of {{name}}. Describe material, scale, wear, colour and one clear angle. Single object, neutral background, no text, 1:1.',
   assetVariant: 'Variant sheet of the same subject as {{name}}: a different camera angle of a location, another state / detail of a prop, or another expression / outfit / angle of a character. Describe exactly what this variant shows (camera height and direction; the prop state: open / closed, full / empty, front / back, close-up detail; or the expression / wardrobe and its angle) and keep identity, materials, colour, wear, layout and light identical to the main card. One subject, no text.',
   assetStoryboard: 'Storyboard frame of {{name}}. Describe camera height and angle, lens and composition, subject blocking, foreground/background, light direction and the key props in frame. One frame, no panel borders, no text, no captions.',
-  assetVoice: '用中文写一段可直接交给 TTS 的声音设定：音色、年龄感、发声位置、语速、口音、气声与尾音习惯，最后附一句试听文本。不要写成图片提示词。',
+  assetVoice: [
+    '你是短剧的声音指导。为「{{name}}」写一张音色卡；这张卡要直接进资产库、直接驱动 TTS，所有字段一次写全，不留空、不写「待测 / 待回填 / 缺参考音频」，也不写任何自检或结论。',
+    '只输出卡片本体：11 行，顺序固定，行首标签一字不改；不要标题、编号、项目符号、代码块，也不要解释。',
+    '',
+    '音色风格：<40–80 字，给 TTS 的中文风格描述：性别（写「男声 / 女声 / 中性声」）+ 年龄 + 声部 + 2–4 个音色关键词 + 口音 + 语速；只写听得见的声音，不写剧情、人名、音色ID、seed、参考音频；必须与下面各字段一致>',
+    '试听文本：<20–26 个汉字（不含标点），1–2 句中性短句，按本卡「语速基准」念出来约 6–10 秒；不含人名地名，不用剧情台词；整行只写试听文本>',
+    '性别/年龄：<男 / 女 / 中性> / <年龄或年龄段>',
+    '声部：<男低音 / 男中低音 / 男中音 / 男中高音 / 女低音 / 女中音 / 女中高音 / 女高音，选一个>',
+    '音区：<听感：偏暗 / 偏亮 / 胸腔共鸣多 / 头声多 / 靠前 / 靠后，选 1–2 个；不写 Hz、F0>',
+    '音色关键词：<3–5 个，用「、」分隔，必须可执行：沙哑、气声重、鼻音轻、字头硬、尾音下压、颗粒感……；不写「有磁性」「高级感」这类形容词>',
+    '口音：<普通话 / 带一点北方口音 / 南方口音 / 港台腔……；没口音写「普通话，无口音」>',
+    '语速基准：<3.2–5.0 之间的一个数> 字/秒',
+    '气口与尾音：<气口松或紧、在哪里换气、尾音上扬 / 下压 / 收住 / 拖长，一两句>',
+    '情绪变体：<3–5 个状态，用「、」分隔：平静、压着火、爆发、虚弱、嘲讽……>',
+    '禁用特征：<3–5 条负向约束，用「、」分隔：不许播报腔、不许尾音上扬、不许拖长、不许清亮……>',
+    '',
+    '硬约束：',
+    '- 只写声音，不写外貌、服装、剧情、镜头；和设定集描述是同一个人，不另造人设。',
+    '- 性别/年龄 行必须能直接读出「男 / 女 / 中性」之一；语速必须写成「数字 字/秒」。',
+    '- 试听文本 20–26 个汉字，按语速基准约 6–10 秒；不要短到 3 秒以内。',
+    '- 尖括号里是填写说明，不要原样输出；不要写音色ID、参考音频路径、F0 数值、seed、版本号或「能否入库」的判断。',
+  ].join('\n'),
   assetOther: 'Reference sheet of {{name}}. Describe exactly what is needed as a single subject on a neutral background, no text.',
 };
+
+/**
+ * 场景标准机位卡（0.38）：固定 3 张，母版链固定为 主图 → 平视图 → 反向回望图。
+ * 张数、命名、refIds 顺序都在 autofill.js 里按这个数组落地；这里只负责每张卡的正文。
+ */
+export const SCENE_ANGLE_SPECS = [
+  {
+    key: 'flat',
+    name: '平视图',
+    masters: '场景主图',
+    body: [
+      'Eye-level interior view of {{name}}.',
+      'Reference image 1 is the scene master card (the high-angle panorama) and the only master for this view.',
+      'Keep the exact building structure, door and window positions, furniture placement, materials, colour palette, colour tone, time of day and light direction unchanged.',
+      'Put the camera at human eye height (about 1.6 m) and look straight ahead from a position that faces the main wall and the main entrance, with a level horizon: this is a flat eye-level view, not a high angle and not a floor plan.',
+      'Do not redesign the room, do not move or add furniture or props, do not change the light.',
+      '24mm wide-angle lens, deep focus, one frame. No people, no text, no watermark.',
+    ].join(' '),
+  },
+  {
+    key: 'reverse',
+    name: '对向反向平视回望图',
+    masters: '场景主图 + 平视图',
+    body: [
+      'Reverse eye-level looking-back view of {{name}}.',
+      'Reference image 1 is the scene master card and reference image 2 is the eye-level view; use both as masters for one and the same room.',
+      'Keep the exact building structure, door and window positions, furniture placement, materials, colour palette, colour tone, time of day and light direction unchanged.',
+      'Stand at the eye-level camera position of reference image 2, turn 180° and look back the opposite way: whatever was behind that camera is now in front, the foreground furniture of the eye-level view is now behind the camera and must not appear, and doors / windows swap left and right accordingly.',
+      'Same room, same layout, same props; do not invent a different room.',
+      '24mm wide-angle lens, deep focus, one frame. No people, no text, no watermark.',
+    ].join(' '),
+  },
+  {
+    key: 'top',
+    name: '90°垂直正俯上帝视角',
+    masters: '场景主图 + 平视图 + 对向反向平视回望图',
+    body: [
+      '90° vertical top-down god’s-eye view of {{name}}.',
+      'Reference images 1–3 are the scene master card, the eye-level view and the reverse eye-level view of one and the same room; use all three as masters.',
+      'Keep the exact building structure, door and window positions, furniture placement, materials, colour palette, colour tone, time of day and light direction unchanged.',
+      'The camera is directly above the room with the lens pointing straight down at 90°, showing the complete floor plan: floor, furniture top surfaces and wall lines only; no ceiling, no elevation and no side perspective.',
+      'Same room, same layout, same props; do not invent a different room.',
+      'One frame. No people, no text, no watermark.',
+    ].join(' '),
+  },
+];
+
+/** 0.38 起 assetSceneAngle 只是三张标准机位卡共用的补充规则；旧版 angles JSON 规划模板自动忽略。 */
+export function sceneAngleRule(settings) {
+  const custom = customPrompt(settings, 'assetSceneAngle');
+  if (custom && !/只输出\s*JSON|场景机位规划师|["“]angles["”]|angles\s*\[|["“]refs["”]\s*:/.test(custom)) return custom;
+  return str(BUILTIN_PROMPTS.assetSceneAngle);
+}
+
+/** 生成一张标准机位卡的提示词：视角句 + 用户补充规则 + 场景设定。 */
+export function buildSceneAnglePrompt(settings, { key, name, desc, draft, styleAnchor, projectName }) {
+  const spec = SCENE_ANGLE_SPECS.find((x) => x.key === str(key));
+  if (!spec) throw new Error('未知场景机位: ' + str(key));
+  const vars = {
+    name: str(name) || '未命名',
+    desc: str(desc).slice(0, 1200),
+    styleAnchor: str(styleAnchor),
+    projectName: str(projectName),
+    draft: str(draft).slice(0, 2400),
+  };
+  const lines = [
+    renderTemplate(spec.body, vars),
+    renderTemplate(sceneAngleRule(settings), vars),
+    vars.desc ? 'Scene brief (do not contradict the masters): ' + vars.desc : '',
+  ];
+  return lines.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
 
 /** 弹窗里能点的变量；只作说明与插入，实际替换按 renderTemplate 做。 */
 export const PROMPT_VARS = {
@@ -116,6 +222,7 @@ export const PROMPT_VARS = {
   assetSystem: ['name', 'desc', 'styleAnchor', 'projectName'],
   assetCharacter: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetScene: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  assetSceneAngle: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetProp: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetStoryboard: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetVariant: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
@@ -245,20 +352,37 @@ export function buildAssetPrompt({
     name: name || '未命名', desc: str(desc), styleAnchor: str(styleAnchor),
     projectName: str(projectName), draft: str(draft), kind: str(kind),
   };
+  const isVoice = str(kind) === 'voice';
   const lines = [
     renderTemplate(head, vars),
-    kind === 'voice' ? 'Use Chinese for voice cards.' : 'Use English for image prompts.',
+    isVoice ? 'Write the card in Chinese; it is read by TTS, not by an image model.' : 'Use English for image prompts.',
     'Rule for this asset kind: ' + legacyName(renderTemplate(rule, vars), vars.name),
     projectName ? 'Project: ' + projectName : '',
-    styleAnchor ? 'Project visual anchor (must stay consistent): ' + styleAnchor : '',
+    !isVoice && styleAnchor ? 'Project visual anchor (must stay consistent): ' + styleAnchor : '',
     'Asset name: ' + (name || ''),
-    desc ? 'Canonical description from the bible (do not contradict it): ' + desc : '',
+    desc ? (isVoice
+      ? 'Canonical description from the bible (same person; do not contradict it): ' + desc
+      : 'Canonical description from the bible (do not contradict it): ' + desc) : '',
     draft
       ? 'The user already typed this draft. Keep its subject and any specifics, but the rules above take precedence over its structure: if the draft conflicts with them (wrong card layout, wrong number of views, missing sections), rewrite it to follow the rules. Do not swap the subject or invent a different scene: ' + draft
       : '',
-    hasImage
-      ? 'An attached reference image is the source of truth for identity. Describe what is actually visible: face, hair, build, wardrobe, materials, light and background. Do not redesign the subject or invent a different face.'
-      : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.',
+    isVoice
+      ? 'Output only the finished card. No recording script, no quality gate, no "ready / not ready" verdict, no invented IDs, file paths, F0 numbers, seeds or versions.'
+      : (hasImage
+        ? 'An attached reference image is the source of truth for identity. Describe what is actually visible: face, hair, build, wardrobe, materials, light and background. Do not redesign the subject or invent a different face.'
+        : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.'),
   ];
   return { system: lines.filter(Boolean).join('\n'), rule: renderTemplate(rule, vars) };
+}
+
+/**
+ * 场景卡固定以「鸟瞰 45° 全景」开头（0.37）：模型补词时经常把高角度改成平视，
+ * 这里兜底把机位指令放在最前面，保证生图模型先读到 45° 俯视斜角全景。
+ */
+const SCENE_CAMERA_ANCHOR = 'Bird’s-eye high-angle interior photograph. Camera mounted high in one ceiling corner, tilted down at 45–60° across the entire room; the floor fills at least the lower 60% of the frame, the ceiling is visible only at the top edge (no more than the top 15%). ';
+
+export function anchorSceneCamera(text) {
+  const s = str(text).trim();
+  if (!s || /^bird[’']s-eye/i.test(s)) return s;
+  return SCENE_CAMERA_ANCHOR + s;
 }

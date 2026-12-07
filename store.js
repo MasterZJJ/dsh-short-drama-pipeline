@@ -341,6 +341,8 @@ function normalizeAsset(x, project) {
     id: str(x && x.id) || uid('as'),
     kind,
     name: str(x && x.name),
+    // 变体卡的机位 / 状态说明（0.35）：主卡一般留空，补提示词时 desc 会当上下文传给模型。
+    desc: str(x && x.desc),
     aspect: kind === 'voice' ? '' : (str(x && x.aspect) || (project && project.brief && project.brief.aspect) || '9:16'),
     refId: str(x && x.refId),
     prompt: str(x && x.prompt),
@@ -617,6 +619,24 @@ export function shotSpeechText(shot) {
   const prompt = str(shot && shot.videoPrompt);
   if (!/<d>[\s\S]*?<\/d>/i.test(prompt)) return '';
   return dialogueSpeech(prompt);
+}
+
+/**
+ * 音色卡的试听文本可能带「样句:」「引号」「/」这类制作标记；
+ * TTS 只该念句子本身，所以统一清一遍再送合成。
+ */
+export function cleanVoiceText(text) {
+  let s = str(text).trim();
+  if (!s) return '';
+  s = s.replace(/^\s*(?:试听样句|试听文本|试听台词|样句|台词)\s*[:：]\s*/i, '');
+  s = s.replace(/[“”"「」『』]/g, '');
+  s = s.replace(/\s*[/／|｜]\s*/g, '。');
+  s = s.replace(/[ \t]+/g, ' ');
+  s = s.replace(/。{2,}/g, '。');
+  s = s.replace(/([。！？!?；;])[。，、；;,]+/g, '$1');
+  s = s.replace(/^[。，、；;,\s]+|[。，、；;,\s]+$/g, '');
+  if (s && !/[。！？!?；;]$/.test(s)) s += '。';
+  return s;
 }
 export function shotSpeaker(shot) {
   return dialogueSpeaker(shot && shot.dialogue) || dialogueSpeaker(shot && shot.videoPrompt);

@@ -10,9 +10,12 @@
  */
 import {
   arr, str, num, now, uid, assetCodeMap, findEpisode,
-  inferVoiceGender, SHOT_RESOLUTION_DEFAULT,
+  inferVoiceGender, cleanVoiceText, SHOT_RESOLUTION_DEFAULT,
 } from './store.js';
-import { promptFor, renderTemplate, buildAssetPrompt, customPrompt } from './prompts.js';
+import {
+  promptFor, renderTemplate, buildAssetPrompt, customPrompt, anchorSceneCamera,
+  SCENE_ANGLE_SPECS, buildSceneAnglePrompt,
+} from './prompts.js';
 import { extractJson } from './h3.js';
 
 /** 阶段顺序 = 依赖顺序：立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善。 */
@@ -40,6 +43,9 @@ const BIBLE_BY_KIND = { character: 'characters', scene: 'scenes', prop: 'props',
 
 const MAX_SOURCE = 12000;
 const MAX_STORY = 8000;
+/** 旧 0.35–0.37 自动建的五张机位卡；命中这组时原地升级成 0.38 的三张标准机位，保留已有图片。 */
+const LEGACY_SCENE_ANGLES = ['平视主视图', '180°反打', '正俯视', '侧向90°', '反向越肩'];
+const LEGACY_ANGLE_KEYS = { '平视主视图': 'flat', '180°反打': 'reverse', '正俯视': 'top' };
 
 const ASSET_SYSTEM_FALLBACK = 'You write production-ready prompts for a Chinese short-drama pipeline. Follow the user rules exactly and answer with the prompt text only. No quotes, no markdown, no explanation.';
 
@@ -87,6 +93,151 @@ function mergeEntities(existing, incoming, prefix) {
 function entityOf(project, asset) {
   const list = arr(project.bible[BIBLE_BY_KIND[asset.kind]]);
   return list.find((e) => e.id === asset.refId) || list.find((e) => e.name === asset.name) || null;
+}
+
+function variantShortName(scene, asset) {
+  const name = str(asset && asset.name);
+  const prefix = str(scene && scene.name) ? str(scene.name) + ' · ' : '';
+  return prefix && name.indexOf(prefix) === 0 ? name.slice(prefix.length) : name;
+}
+
+/** 这张场景的变体卡是否正好是旧版自动建的五张机位卡。 */
+function isLegacySceneAngleSet(scene, variants) {
+  if (arr(variants).length !== LEGACY_SCENE_ANGLES.length) return false;
+  const names = variants.map((a) => variantShortName(scene, a)).sort();
+  return names.every((name, i) => name === LEGACY_SCENE_ANGLES.slice().sort()[i]);
+}
+
+function sceneAngleDesc(desc, spec) {
+  return (desc ? clip(desc, 600) + ' ｜ ' : '')
+    + '机位：' + spec.name + '；母版：' + spec.masters + '；按母版链生成。';
+}
+
+function sceneAnglePrompt(settings, project, scene, desc, spec) {
+  return buildSceneAnglePrompt(settings, {
+    key: spec.key,
+    name: scene.name || '场景',
+    desc,
+    draft: scene.prompt,
+    styleAnchor: project.bible && project.bible.styleAnchor,
+    projectName: project.name,
+  });
+}
+
+/** 在没有变体卡的场景上建 3 张标准机位：平视图 → 反向回望 → 90° 正俯，后一张引用前面所有卡。 */
+async function createSceneAngleCards(store, { projectId, settings, sceneAsset, desc }) {
+  const ids = SCENE_ANGLE_SPECS.map(() => uid('as'));
+  const created = [];
+  await store.mutateProject(projectId, (p) => {
+    const scene = p.assets.find((a) => a.id === sceneAsset.id);
+    if (!scene) return;
+    SCENE_ANGLE_SPECS.forEach((spec, i) => {
+      p.assets.push({
+        id: ids[i], kind: 'variant', parentId: scene.id,
+        name: (scene.name || '场景') + ' · ' + spec.name,
+        desc: sceneAngleDesc(desc, spec),
+        aspect: scene.aspect || p.brief.aspect || '9:16',
+        prompt: sceneAnglePrompt(settings, p, scene, desc, spec),
+        negative: '', status: 'todo', origin: 'manual',
+        refId: '', imageFile: '', imageMime: '', audioFile: '', audioMime: '',
+        voice: '', ttsText: '', gender: '',
+        // 母版链：平视图引用主图；反向回望引用主图 + 平视图；正俯引用前三张。
+        refIds: [scene.id].concat(ids.slice(0, i)),
+        createdAt: now() + i, updatedAt: now(),
+      });
+      created.push(spec.name);
+    });
+    // 场景主图是几何基准，不引用任何变体卡。
+    scene.refIds = arr(scene.refIds).filter((id) => id !== scene.id && !p.assets.some((a) => a.id === id && a.kind === 'variant'));
+    scene.updatedAt = now();
+  });
+  return {
+    added: created.length, upgraded: 0, removed: 0, names: created, masterId: sceneAsset.id,
+  };
+}
+
+/** 旧 5 张机位原地升级：保留平视 / 反打 / 正俯的图，改名、改提示词、重挂母版链，删侧向与越肩。 */
+async function upgradeSceneAngleCards(store, { projectId, settings, sceneAsset, variants, desc }) {
+  const byKey = new Map();
+  variants.forEach((a) => {
+    const key = LEGACY_ANGLE_KEYS[variantShortName(sceneAsset, a)];
+    if (key) byKey.set(key, a);
+  });
+  const extras = variants.filter((a) => !LEGACY_ANGLE_KEYS[variantShortName(sceneAsset, a)]);
+  const removeIds = new Set(extras.map((a) => a.id));
+  const names = [];
+  const sceneId = sceneAsset.id;
+  const flatId = byKey.get('flat') ? byKey.get('flat').id : '';
+  const reverseId = byKey.get('reverse') ? byKey.get('reverse').id : '';
+  const refsByKey = {
+    flat: [sceneId],
+    reverse: [sceneId, flatId].filter(Boolean),
+    top: [sceneId, flatId, reverseId].filter(Boolean),
+  };
+  const orderBase = variants.length ? Math.min(...variants.map((a) => num(a.createdAt, now()))) : now();
+  await store.mutateProject(projectId, (p) => {
+    const scene = p.assets.find((a) => a.id === sceneId);
+    if (!scene) return;
+    if (removeIds.size) {
+      p.assets = p.assets.filter((a) => !removeIds.has(a.id));
+      p.episodes.forEach((ep) => ep.shots.forEach((shot) => {
+        shot.refIds = arr(shot.refIds).filter((id) => !removeIds.has(id));
+        shot.assetIds = arr(shot.assetIds).filter((id) => !removeIds.has(id));
+        shot.storyboardIds = arr(shot.storyboardIds).filter((id) => !removeIds.has(id));
+        shot.voiceIds = arr(shot.voiceIds).filter((id) => !removeIds.has(id));
+      }));
+    }
+    SCENE_ANGLE_SPECS.forEach((spec, i) => {
+      const old = byKey.get(spec.key);
+      const card = old ? p.assets.find((a) => a.id === old.id) : null;
+      if (!card) return;
+      card.kind = 'variant';
+      card.parentId = scene.id;
+      card.name = (scene.name || '场景') + ' · ' + spec.name;
+      card.desc = sceneAngleDesc(desc, spec);
+      card.prompt = sceneAnglePrompt(settings, p, scene, desc, spec);
+      card.aspect = scene.aspect || p.brief.aspect || card.aspect || '9:16';
+      card.refIds = refsByKey[spec.key];
+      card.createdAt = orderBase + i;
+      card.updatedAt = now();
+      names.push(spec.name);
+    });
+    scene.refIds = arr(scene.refIds).filter((id) => id !== scene.id && !p.assets.some((a) => a.id === id && a.kind === 'variant'));
+    scene.updatedAt = now();
+  });
+  for (const a of extras) {
+    if (a.imageFile) await store.deleteFile(projectId, a.imageFile);
+    for (const f of arr(a.refFiles)) await store.deleteFile(projectId, f.file);
+  }
+  return {
+    added: 0, upgraded: names.length, removed: extras.length, names,
+    removedNames: extras.map((a) => variantShortName(sceneAsset, a)), masterId: sceneId,
+  };
+}
+
+/**
+ * 给一张场景卡补标准机位变体卡（0.38）：固定 3 张，依次以主图、主图 + 平视图、
+ * 前三张为母版。已有自定义变体卡不动；正好是旧版 5 张时原地升级。
+ */
+export async function ensureSceneAngleCards(store, { projectId, settings, sceneAssetId }) {
+  const project = await store.readProject(projectId);
+  if (!project) throw new Error('项目不存在');
+  const sceneAsset = project.assets.find((a) => a.id === sceneAssetId && a.kind === 'scene');
+  if (!sceneAsset) return { added: 0, upgraded: 0, removed: 0, names: [] };
+  const variants = project.assets.filter((a) => a.kind === 'variant' && a.parentId === sceneAsset.id);
+  if (variants.length && !isLegacySceneAngleSet(sceneAsset, variants)) {
+    return { added: 0, upgraded: 0, removed: 0, names: [] };
+  }
+  const ent = entityOf(project, sceneAsset);
+  const desc = ent ? ent.desc : (sceneAsset.desc || sceneAsset.prompt || '');
+  if (variants.length) {
+    return upgradeSceneAngleCards(store, {
+      projectId, settings, sceneAsset, variants, desc,
+    });
+  }
+  return createSceneAngleCards(store, {
+    projectId, settings, sceneAsset, desc,
+  });
 }
 
 /** 资产清单：给剧本 / 分镜模板里的 {{assets}} 用，优先资产库编号，其次设定集名字。 */
@@ -300,27 +451,28 @@ async function fillOneAssetPrompt(store, { projectId, assetId, settings, askMode
     settings,
     kind: asset.kind,
     name: asset.name,
-    desc: ent ? ent.desc : asset.name,
+    desc: ent ? ent.desc : (asset.desc || asset.name),
     styleAnchor: project.bible.styleAnchor,
     projectName: project.name,
     hasImage: false,
     draft: '',
   });
-  const text = await askText(askModel, {
+  let text = await askText(askModel, {
     system: customPrompt(settings, 'assetSystem') || ASSET_SYSTEM_FALLBACK,
     prompt: built.system,
     maxTokens: 16000,
     temperature: 0.6,
   });
+  if (asset.kind === 'scene') text = anchorSceneCamera(text);
   await store.mutateProject(projectId, (p) => {
     const a = p.assets.find((x) => x.id === assetId);
     if (!a) return;
     a.prompt = text;
-    // 音色卡的试听句：模板让模型把「试听文本：…」写在末尾，顺手回填到 ttsText，
+    // 音色卡的试听句：模板写「试听样句 / 试听文本：…」，顺手回填到 ttsText，
     // 这样资产库的播放器不用用户再抄一遍。
     if (a.kind === 'voice' && !str(a.ttsText).trim()) {
-      const m = text.match(/试听文本\s*[:：]\s*([^\n]+)/);
-      if (m) a.ttsText = m[1].replace(/^["'“”]+|["'“”]+$/g, '').trim().slice(0, 160);
+      const m = text.match(/(?:试听样句|试听文本|试听台词|样句)\s*[:：]\s*([^\n]+)/);
+      if (m) a.ttsText = cleanVoiceText(m[1]).slice(0, 300);
     }
     a.updatedAt = now();
   });
@@ -355,18 +507,39 @@ async function stageAssets(store, { projectId, settings, askModel, onProgress })
   if (!project) throw new Error('项目不存在');
   const targets = project.assets.filter((a) => ['character', 'scene', 'prop', 'voice'].indexOf(a.kind) >= 0
     && !str(a.prompt).trim());
-  if (!targets.length) {
-    onProgress(1);
-    return '资产卡已齐，提示词都已填' + (added ? '（新建 ' + added + ' 张）' : '');
-  }
   let filled = 0;
   for (let i = 0; i < targets.length; i += 1) {
     const asset = targets[i];
     await fillOneAssetPrompt(store, { projectId, assetId: asset.id, settings, askModel });
     filled += 1;
-    onProgress((i + 1) / targets.length);
+    onProgress((i + 1) / targets.length * 0.8);
   }
-  return (added ? '新建 ' + added + ' 张，' : '') + '补提示词 ' + filled + ' 张（不自动出图）';
+  // 场景机位：每张场景卡补 3 张标准机位（平视 / 反向回望 / 90° 正俯），
+  // 分镜换机位时直接选这些卡当参考图，不让视频模型凭空想象主图以外的视角。
+  const angleDone = [];
+  const angleFailed = [];
+  const current = await store.readProject(projectId);
+  const scenes = current.assets.filter((a) => a.kind === 'scene');
+  for (const scene of scenes) {
+    try {
+      const r = await ensureSceneAngleCards(store, { projectId, settings, sceneAssetId: scene.id });
+      if (r.added) angleDone.push((scene.name || '场景') + ' 建 ' + r.added + ' 张');
+      else if (r.upgraded) {
+        angleDone.push((scene.name || '场景') + ' 升级 ' + r.upgraded + ' 张'
+          + (r.removed ? '，清理旧机位 ' + r.removed + ' 张' : ''));
+      }
+    } catch (e) {
+      angleFailed.push((scene.name || '场景') + '：' + String((e && e.message) || e));
+    }
+  }
+  onProgress(1);
+  if (!targets.length && !angleDone.length && !angleFailed.length) {
+    return '资产卡已齐，提示词都已填' + (added ? '（新建 ' + added + ' 张）' : '');
+  }
+  return (added ? '新建 ' + added + ' 张，' : '')
+    + (filled ? '补提示词 ' + filled + ' 张（不自动出图）' : '提示词都已填')
+    + (angleDone.length ? '；场景机位 ' + angleDone.join('、') : '')
+    + (angleFailed.length ? '；机位失败 ' + angleFailed.length + ' 个场景（' + angleFailed.join('；') + '）' : '');
 }
 
 async function stageScript(store, { projectId, settings, askModel, episodeId, scope, onProgress }) {

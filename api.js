@@ -135,7 +135,7 @@ export async function generateImage(settings, { prompt, kind, aspect, projectNam
   return { buffer: Buffer.from(await dl.arrayBuffer()), mime, revisedPrompt: String(item.revised_prompt || '') };
 }
 
-export async function synthesizeSpeech(settings, { text, voice, instructions }) {
+export async function synthesizeSpeech(settings, { text, voice, instructions, speed }) {
   const t = section(settings, 'tts');
   if (!t.baseUrl || !t.model) throw new Error('TTS 接口未配置：请在「设置 → 语音」填写 Base URL 与模型');
   const input = String(text || '').trim();
@@ -150,8 +150,11 @@ export async function synthesizeSpeech(settings, { text, voice, instructions }) 
   // 声音设计（音色/年龄/发声位置/语速）走 instructions，不要混进 input 念出来
   const style = String(instructions || '').trim();
   if (style) body.instructions = style;
-  const speed = Number(t.speed);
-  if (Number.isFinite(speed) && speed > 0 && Math.abs(speed - 1) > 0.001) body.speed = Math.min(4, Math.max(0.25, speed));
+  // speed 可由调用方按音色卡的「语速基准」覆盖；没传就用设置里的全局语速。
+  const speedValue = Number(speed == null ? t.speed : speed);
+  if (Number.isFinite(speedValue) && speedValue > 0 && Math.abs(speedValue - 1) > 0.001) {
+    body.speed = Math.min(4, Math.max(0.25, speedValue));
+  }
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers: authHeaders(t.apiKey), body: JSON.stringify(body) });

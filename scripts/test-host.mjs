@@ -6,16 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { apply } from '../index.js';
+import { apply, voiceStyleOf } from '../index.js';
 import { loadH3Skill } from '../h3.js';
 import {
-  createStore, splitChapters, buildExportText, checkStage, assetCodeMap,
+  createStore, splitChapters, buildExportText, checkStage, assetCodeMap, cleanVoiceText,
   dialogueSpeech, dialogueSpeaker, timelinePlan, buildSrt, srtTime, renderFrame, arr, normalizeProject, STAGE_IDS,
 } from '../store.js';
 import {
   buildFillPrompt, joinApi, imageSizeFor, imageSizeForAspect, soraSeconds, videoSizeForAspect,
   generateImage, synthesizeSpeech, generateVideo,
 } from '../api.js';
+import { buildAssetPrompt } from '../prompts.js';
 
 const png1x1 = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6360000002000154a24f5f0000000049454e44ae426082', 'hex');
 const tmp = fs.mkdtempSync(path.join(process.cwd(), '.test-tmp-'));
@@ -331,6 +332,39 @@ assert.equal(imageSizeForAspect('9:16', '768x1024'), '768x1024');
     assert.equal(body.instructions, '苍老男性，沙哑，语速缓慢', 'voice design goes to instructions');
     assert.equal(body.speed, 1.3, 'speed from settings');
     assert.equal(body.voice, 'nova');
+
+    calls.length = 0;
+    await synthesizeSpeech(settings, { text: '妈？', voice: 'nova', speed: 0.65 });
+    const body2 = JSON.parse(calls[0].init.body);
+    assert.equal(body2.speed, 0.65, 'per-call speed overrides the global speed');
+    assert.equal(body2.instructions, undefined, 'no instructions when not passed');
+
+    // 0.35.1 音色卡 → TTS 短风格：只留人设字段，制作元数据不进请求
+    const voiceStyle = voiceStyleOf({
+      prompt: [
+        '音色ID: VO-ZJJ-A', '角色: 周建军', '性别/年龄: 男 / 35岁左右',
+        '音区: 实测中位 F0 108 Hz / p10 92 Hz → 男中低音',
+        '语速基准: 4.2 字/秒（有效语速）', '音色关键词: 金属共鸣、轻度沙哑、语速稳',
+        '口音: 汉语普通话，无口音', '禁用特征: 不许拖尾音、不许播音腔',
+        '参考音频: refs/VO-ZJJ-A/calm.wav', '生成参数: model=breeze-tts-2, seed=20280417',
+      ].join('\n'),
+    });
+    assert.match(voiceStyle, /男声/);
+    assert.match(voiceStyle, /男中低音/);
+    assert.match(voiceStyle, /语速适中偏慢/);
+    assert.doesNotMatch(voiceStyle, /VO-ZJJ|108 Hz|seed|calm\.wav/, 'production metadata stays out of the TTS style');
+    // 0.37.1 新卡片格式：声部 / 气口与尾音直接可读，不再依赖 F0 与箭头
+    const voiceStyle2 = voiceStyleOf({
+      prompt: [
+        '性别/年龄: 女 / 28岁', '声部: 女中高音', '音色关键词: 清亮、气声轻',
+        '口音: 普通话，无口音', '语速基准: 4.5 字/秒', '气口与尾音: 气口浅，尾音上扬',
+        '禁用特征: 不许压低',
+      ].join('\n'),
+    });
+    assert.match(voiceStyle2, /女声/);
+    assert.match(voiceStyle2, /女中高音/);
+    assert.match(voiceStyle2, /气口浅/, 'breath and tail line reaches the TTS style');
+    assert.equal(cleanVoiceText('样句: “我叫周建军。” / “三千二百一十七块，一分不少。"'), '我叫周建军。三千二百一十七块，一分不少。');
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -1019,6 +1053,15 @@ for (const key of ['brief', 'bible', 'script', 'shots', 'shotOptimize', 'assetSy
 }
 assert.ok(promptMeta.defaults.brief.includes('{{projectName}}'), 'builtin brief prompt keeps its variables');
 assert.ok(promptMeta.defaults.assetVoice.includes('音色'), 'builtin voice rule present');
+assert.ok(promptMeta.defaults.assetVoice.includes('20–26 个汉字'), 'builtin voice rule asks for a 6–10s sample');
+// 音色卡的补词 prompt 不混入生图口径（参考图 / 视觉总锚），并要求只输出成品卡
+const voiceBuild = buildAssetPrompt({
+  settings: {}, kind: 'voice', name: '林小满', desc: '女声，中低音，气声多',
+  styleAnchor: '冷蓝灰', projectName: '门缝里的字条', hasImage: false, draft: '',
+});
+assert.doesNotMatch(voiceBuild.system, /attached image|visual anchor/i, 'voice prompt carries no image-card language');
+assert.match(voiceBuild.system, /TTS/, 'voice prompt names its consumer');
+assert.match(voiceBuild.system, /finished card/, 'voice prompt forbids extra sections');
 const savedPrompt = await run('sdp_prompts', { action: 'set', key: 'assetCharacter', text: 'MARKER-CHAR {{name}} :: 只写轮廓。' });
 assert.match(savedPrompt.text, /已更新 assetCharacter/);
 await run('sdp_prompts', { action: 'set', key: 'assetSystem', text: 'MARKER-SYS 通用指令。' });

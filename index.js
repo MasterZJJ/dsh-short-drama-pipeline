@@ -14,22 +14,24 @@ import {
   BIBLE_LISTS, STAGE_IDS, SHOT_RATIOS, SHOT_RESOLUTIONS, SHOT_RESOLUTION_DEFAULT,
   MAX_SHOT_REFS, MAX_SHOT_VOICES, VOICE_GENDER_LABEL, normalizeVoiceGender, inferVoiceGender,
   now, uid, str, arr, num, round1,
-  shotSpeechText, estimateSpeechSeconds, timelinePlan, buildSrt, renderFrame,
+  shotSpeechText, cleanVoiceText, estimateSpeechSeconds, timelinePlan, buildSrt, renderFrame,
 } from './store.js';
 import { generateImage, generateVideo, synthesizeSpeech, fillPrompt, imageSizeForAspect } from './api.js';
 import {
   PROMPT_KEYS, PROMPT_VARS, BUILTIN_PROMPTS, buildAssetPrompt,
-  customPrompt, promptFor, renderTemplate,
+  customPrompt, promptFor, renderTemplate, anchorSceneCamera,
   BUILTIN_STYLES, stylePresetsOf, styleById,
 } from './prompts.js';
 import { renderMovie, probeMedia, checkTools } from './render.js';
 import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson } from './h3.js';
-import { runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL } from './autofill.js';
+import {
+  runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
+} from './autofill.js';
 
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.34.1';
+const VERSION = '0.38.0';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -353,14 +355,118 @@ async function runVideoBatch(store, { projectId, episodeId, shotIds, force, job 
   return out;
 }
 
-/** 声音设计 + 性别：TTS 的 instructions 先给性别，避免音色卡只写音高/语速时配错声线。 */
-function voiceDesignInstructions(asset) {
-  const design = str(asset && asset.prompt).trim();
-  const gender = normalizeVoiceGender(asset && asset.gender);
-  const label = gender ? VOICE_GENDER_LABEL[gender] : '';
-  // 提示词里已经写了和卡片一致的性别就不重复；不一致时以卡片字段为准并显式前缀。
-  const stated = normalizeVoiceGender(design);
-  return [label && stated !== gender ? '性别：' + label : '', design].filter(Boolean).join('。');
+/**
+ * 音色卡 → TTS 风格（0.35.1）：音色卡是一张制作 spec，不能整段塞给 TTS。
+ * 这里只挑 TTS 听得懂的部分（性别 / 年龄 / 声部 / 音色关键词 / 口音 / 语速 / 禁用特征），
+ * 拼成 100–300 字的风格描述；音色ID、参考音频、F0 数值、seed、版本、台本都丢掉。
+ */
+function voiceSpecLines(prompt) {
+  const map = {};
+  str(prompt).split(/\r?\n/).forEach((line) => {
+    const m = line.match(/^\s*([^:：]{1,14})\s*[:：]\s*(.+)$/);
+    if (!m) return;
+    const key = m[1].replace(/\s+/g, '');
+    const val = m[2].trim();
+    if (key && val && !map[key]) map[key] = val;
+  });
+  return map;
+}
+
+/** BreezeTTS 2 在「短风格」下的自然语速（字/秒，实测）：用来把音色卡的 4.2 字/秒换算成 speed。 */
+const VOICE_TTS_BASE_CPS = 6.5;
+
+function voiceRateOf(text) {
+  const m = str(text).match(/([\d.]+)\s*字\s*\/\s*秒/);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function voiceRateWord(text) {
+  const n = voiceRateOf(text);
+  if (!n) return '';
+  if (n < 3.2) return '语速很慢';
+  if (n < 3.9) return '语速偏慢';
+  if (n < 4.8) return '语速适中偏慢';
+  return '语速偏快';
+}
+
+/** 把音色卡 prompt 压成 TTS 可用的短风格；优先读模板里显式写的「音色风格：」行。 */
+export function voiceStyleOf(asset) {
+  const prompt = str(asset && asset.prompt).trim();
+  if (!prompt) return '';
+  const explicit = prompt.match(/^\s*(?:音色风格|TTS\s*风格|风格描述|音色提示词|voice\s*style)\s*[:：]\s*(.+)$/im);
+  if (explicit && explicit[1].trim()) return explicit[1].trim().slice(0, 300);
+  const f = voiceSpecLines(prompt);
+  const sexAge = str(f['性别/年龄'] || f['性别'] || '');
+  const gender = normalizeVoiceGender(sexAge) || normalizeVoiceGender(asset && asset.gender);
+  const ageMatch = sexAge.match(/\/\s*([^/，。]+)/);
+  const age = str(f['年龄'] || (ageMatch ? ageMatch[1] : '')).trim().replace(/^年龄\s*/, '');
+  // 0.37.1：音色卡可以直接写「声部：男中低音」；旧卡的「音区：… → 声部」也继续认。
+  const tone = str(f['声部'] || '');
+  const legacyTone = str(f['音区'] || '');
+  const legacyPart = legacyTone.split('→').pop().trim();
+  const rawPart = tone || (legacyTone.includes('→') ? legacyPart : '');
+  const usablePart = rawPart && !/待|未测|未录|待定|Hz|F0|\d/i.test(rawPart)
+    ? rawPart.replace(/[（(][男女]声[）)]/g, '').trim()
+    : '';
+  const keywordList = str(f['音色关键词'] || '')
+    .replace(/[；;]/g, '、')
+    .split('、').map((x) => x.trim()).filter((x) => x && !/^语速|口音/.test(x));
+  const accent = str(f['口音'] || '')
+    .replace(/^(?:汉语|中文)\s*[/／]?\s*/, '')
+    .replace(/^标准普通话\s*[/／]\s*/, '普通话，')
+    .trim();
+  const rate = voiceRateWord(f['语速基准'] || f['语速']);
+  const breath = str(f['气口与尾音'] || f['气口'] || '').trim().replace(/[。；;]+$/, '');
+  const negatives = str(f['禁用特征'] || '')
+    .replace(/[；;]/g, '、')
+    .split('、').map((x) => x.trim().replace(/^(?:不许|不要|不用|禁止)/, ''))
+    .filter(Boolean);
+  const parts = [];
+  if (gender) parts.push(VOICE_GENDER_LABEL[gender] + '声');
+  if (age) parts.push(age);
+  if (usablePart) parts.push(usablePart);
+  const keywords = keywordList
+    .filter((x) => x !== usablePart && !(usablePart && x.includes(usablePart)))
+    .filter((x) => !(breath && breath.replace(/\s+/g, '').includes(x.replace(/\s+/g, ''))))
+    .join('、');
+  if (keywords) parts.push(keywords);
+  if (breath) parts.push(breath);
+  if (accent) parts.push(accent);
+  if (rate) parts.push(rate);
+  let style = parts.filter(Boolean).join('，');
+  if (!style) {
+    // 没有 schema 字段：退回首段可读描述，去掉「试听文本 / 试听样句」尾巴。
+    style = prompt
+      .replace(/(?:试听文本|试听样句|试听)\s*[:：][\s\S]*$/, '')
+      .split(/\n{2,}/).map((x) => x.trim()).find((x) => x && !/^(?:##|[一二三四五六七八九十]+、)/.test(x)) || '';
+    style = style.replace(/\s+/g, ' ').trim().slice(0, 240);
+  }
+  if (style && !/[。.]$/.test(style)) style += '。';
+  if (negatives.length) style += '不要' + negatives.join('，也不要') + '。';
+  return style.slice(0, 320);
+}
+
+/**
+ * 音色卡 → { voice, instructions }：
+ * - 卡片自己填了音色（preset 或一段中文风格）就用它当基底，把音色卡的风格追加成表演要求；
+ * - 没填就把音色卡的风格直接当 voice（桥接层会把中文当风格描述），不再被全局默认音色带成女声。
+ */
+function voiceTtsParams(asset, settings) {
+  const style = voiceStyleOf(asset);
+  const picked = str(asset && asset.voice).trim();
+  // 音色卡的「语速基准」是有效语速（字/秒）；按实测自然语速换算成桥接层的 speed，
+  // 卡上没写具体数字（待实测）就不干预，沿用设置里的全局语速。
+  const f = voiceSpecLines(asset && asset.prompt);
+  const rate = voiceRateOf(f['语速基准'] || f['语速']);
+  const globalSpeed = Number(settings && settings.tts && settings.tts.speed);
+  const global = Number.isFinite(globalSpeed) && globalSpeed > 0 ? globalSpeed : 1;
+  const speed = rate >= 2 && rate <= 8
+    ? Math.round(Math.min(1.15, Math.max(0.55, (rate / VOICE_TTS_BASE_CPS) * global)) * 100) / 100
+    : undefined;
+  if (picked) return { voice: picked, instructions: style && style !== picked ? style : '', speed };
+  return { voice: style || str(settings && settings.tts && settings.tts.voice), instructions: '', speed };
 }
 
 async function ttsShot(store, { projectId, episodeId, shotId, text, voiceAssetId, align }) {
@@ -380,9 +486,12 @@ async function ttsShot(store, { projectId, episodeId, shotId, text, voiceAssetId
     || project.assets.find((a) => a.kind === 'voice' && a.id === str(arr(shot.voiceIds)[0] || shot.voiceId))
     || null;
   if (voiceAssetId && !voiceAsset) throw new Error('音色资产不存在: ' + voiceAssetId);
-  const voice = (voiceAsset && voiceAsset.voice) || settings.tts.voice;
-  const instructions = voiceAsset ? voiceDesignInstructions(voiceAsset) : '';
-  const result = await synthesizeSpeech(settings, { text: input, voice, instructions });
+  const params = voiceAsset
+    ? voiceTtsParams(voiceAsset, settings)
+    : { voice: settings.tts.voice, instructions: '' };
+  const result = await synthesizeSpeech(settings, {
+    text: input, voice: params.voice, instructions: params.instructions, speed: params.speed,
+  });
   // 与上一版逐字节相同 = 台词/音色没变、TTS 后端命中缓存；别重写文件，也别假报“已重配”。
   const same = await audioSameAsBefore(store, projectId, shot.audioFile, result.buffer);
   if (same) {
@@ -621,7 +730,7 @@ async function copyAsset(store, { toProjectId, fromProjectId, assetId }) {
   const list = BIBLE_LISTS[src.kind] ? target.bible[BIBLE_LISTS[src.kind]] : [];
   const match = arr(list).find((x) => x.name === src.name);
   const asset = {
-    id: newId, kind: src.kind, name: src.name, aspect: src.aspect, refId: match ? match.id : '',
+    id: newId, kind: src.kind, name: src.name, desc: src.desc, aspect: src.aspect, refId: match ? match.id : '',
     prompt: src.prompt, negative: src.negative, status: src.status, origin: 'copied',
     imageFile, imageMime, imageAt: imageFile ? now() : 0, audioFile, audioMime, audioAt: audioFile ? now() : 0,
     voice: src.voice, ttsText: src.ttsText, refIds: [], refFiles: [],
@@ -797,6 +906,20 @@ async function generateAsset(store, { projectId, assetId }) {
   const asset = project.assets.find((a) => a.id === assetId);
   if (!asset) throw new Error('资产不存在');
   if (!str(asset.prompt).trim()) throw new Error('资产没有提示词，先补提示词再生成');
+  // 0.38：场景标准机位按「主图 → 平视图 → 反向回望 → 90° 正俯」的母版链生成。
+  // 任何一张母版还没图，后面那张就推不出来，直接拦住并点名缺哪张。
+  if (asset.kind === 'variant' && asset.parentId) {
+    const parent = project.assets.find((a) => a.id === asset.parentId && a.kind === 'scene');
+    if (parent) {
+      const missing = arr(asset.refIds)
+        .map((id) => project.assets.find((a) => a.id === id))
+        .filter((a) => a && !a.imageFile);
+      if (missing.length) {
+        throw new Error('先给母版生成图片：' + missing.map((a) => a.name || a.id).join('、')
+          + '。场景标准机位按「场景主图 → 平视图 → 对向反向平视回望图 → 90°垂直正俯上帝视角」的顺序生成，前一张没图就推不出后一张。');
+      }
+    }
+  }
   const aspect = asset.aspect || project.brief.aspect || '9:16';
   const referenceImages = await readReferenceImages(store, project, asset);
   const result = await generateImage(settings, {
@@ -851,8 +974,8 @@ async function readReferenceImages(store, project, asset) {
 function voiceSample(text) {
   const s = str(text);
   if (!s) return '';
-  const labelled = s.match(/试听(?:文本)?\s*[:：]?\s*([^\n]{2,200})/);
-  if (labelled) return stripQuotes(labelled[1]);
+  const labelled = s.match(/(?:试听样句|试听文本|试听台词|样句)\s*[:：]\s*([^\n]{2,300})/);
+  if (labelled) return cleanVoiceText(labelled[1]);
   const quoted = s.match(/[「“『]([^」”』]{2,120})[」”』]/g);
   if (quoted && quoted.length) return stripQuotes(quoted[quoted.length - 1].slice(1, -1));
   return '';
@@ -868,16 +991,20 @@ async function ttsAsset(store, { projectId, assetId, text }) {
   const asset = project.assets.find((a) => a.id === assetId);
   if (!asset) throw new Error('资产不存在');
   const isVoice = asset.kind === 'voice';
-  const input = str(text).trim() || str(asset.ttsText).trim()
+  const rawInput = str(text).trim() || str(asset.ttsText).trim()
     || (isVoice ? voiceSample(asset.prompt) : str(asset.prompt).trim());
+  const input = isVoice ? cleanVoiceText(rawInput) : rawInput;
   if (!input) {
     throw new Error(isVoice
       ? '没有试听文本：声音卡请在卡片里填「试听文本」（提示词是音色设计，不会被念出来）'
       : '没有可朗读的文本：先填试听文本或提示词');
   }
-  const design = isVoice ? voiceDesignInstructions(asset) : '';
-  const instructions = design && design !== input ? design : '';
-  const result = await synthesizeSpeech(settings, { text: input, voice: asset.voice || settings.tts.voice, instructions });
+  const params = isVoice
+    ? voiceTtsParams(asset, settings)
+    : { voice: str(asset.voice) || settings.tts.voice, instructions: '' };
+  const result = await synthesizeSpeech(settings, {
+    text: input, voice: params.voice, instructions: params.instructions, speed: params.speed,
+  });
   // 重生成出来跟上一版逐字节相同 = 参数没变、后端命中缓存。
   // 这时不要换文件、不要谎报“已生成新音频”：如实告诉用户，并给出真正会变的三个参数。
   const same = await audioSameAsBefore(store, projectId, asset.audioFile, result.buffer);
@@ -938,7 +1065,7 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
   }
   const ent = entityOf(project, asset.kind, asset.refId);
   const name = assetTitle(project, asset);
-  const desc = ent ? ent.desc : asset.name;
+  const desc = ent ? ent.desc : (asset.desc || asset.name);
   const styleAnchor = project.bible.styleAnchor;
 
   // 默认模型（DSH 宿主的 llm + agentDefaultModel）优先；没有挂载时才回落到设置里的识图接口
@@ -988,15 +1115,31 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
       throw e;
     }
   }
+  if (asset.kind === 'scene') text = anchorSceneCamera(text);
   const updated = await store.mutateProject(projectId, (p) => {
     const a = p.assets.find((x) => x.id === assetId);
     if (!a) return;
     a.prompt = append && a.prompt ? (a.prompt + '\n' + text) : text;
+    // 音色卡补词时顺手把「试听样句 / 试听文本」抄进试听文本，省得用户再手填。
+    if (a.kind === 'voice' && !str(a.ttsText).trim()) {
+      const m = text.match(/(?:试听样句|试听文本|试听台词|样句)\s*[:：]\s*([^\n]+)/);
+      if (m) a.ttsText = cleanVoiceText(m[1]).slice(0, 300);
+    }
     a.updatedAt = now();
   });
+  // 场景卡补完主图提示词，顺手补齐 3 张标准机位卡（平视 / 反向回望 / 90° 正俯）；
+  // 已有自定义变体卡就跳过；正好是旧版 5 张时原地升级。
+  let angle = { added: 0, upgraded: 0, removed: 0, names: [] };
+  if (asset.kind === 'scene') {
+    try {
+      angle = await ensureSceneAngleCards(store, { projectId, settings, sceneAssetId: assetId });
+    } catch { /* 机位规划失败不影响主卡提示词；自动完善的资产阶段会再试一次 */ }
+  }
+  const fresh = (angle.added || angle.upgraded) ? await store.readProject(projectId) : updated;
   return {
-    project: updated, asset: updated.assets.find((a) => a.id === assetId), text,
+    project: fresh, asset: fresh.assets.find((a) => a.id === assetId), text,
     hadImage: !!imageBuffer, usedImage, viaModel: !modelError && !!text,
+    angleAdded: angle.added, angleUpgraded: angle.upgraded, angleRemoved: angle.removed,
   };
 }
 
@@ -1804,6 +1947,7 @@ export function apply(ctx) {
     kind: { type: 'string', enum: ['character', 'scene', 'prop', 'storyboard', 'voice', 'variant', 'angle', 'other'], description: '资产类型；variant = 变体卡（场景角度 / 道具角度与状态，必须带 parentId；angle 是旧名，仍接受）' },
     parentId: { type: 'string', description: '变体卡所属的主卡 id（场景 / 道具 / 角色；传了它即按变体卡创建）' },
     name: { type: 'string' },
+    desc: { type: 'string', description: '变体卡的机位 / 状态说明（一般不用手填；场景机位卡会自动写入，补提示词时当上下文）' },
     aspect: { type: 'string', description: '画幅比例，如 9:16 / 16:9 / 1:1；缺省跟随项目立项画幅' },
     refId: { type: 'string', description: '绑定到设定集条目 id（可空）' },
     prompt: { type: 'string' },
@@ -2189,7 +2333,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_assets',
-      description: '项目级资产库操作。action=list/add/update/sync/import/generate/tts/fillPrompt/delete。kind 支持 character/scene/prop/storyboard/voice/variant/other；storyboard 是分镜资产，可被分镜段 refIds 引用（旧字段 storyboardIds 仍兼容）。variant = 变体卡：必须带 asset.parentId（场景卡 = 角度素材；道具卡 = 角度 / 状态；角色卡 = 表情 / 造型），不进资产库主列表、不占「图N」编号与资产闸门，编号按父卡 角N（场景）/ 变N（道具 / 角色）；删除主卡会连带删掉它的变体卡。import 会连同提示词与附件一起从另一个项目复制（一对一）；generate 用已配置的生图接口；tts 用已配置的语音接口；fillPrompt 用 DSH 默认模型按 H3 规范补提示词（没有默认模型时回落到设置里的识图接口）。',
+      description: '项目级资产库操作。action=list/add/update/sync/import/generate/tts/fillPrompt/delete。kind 支持 character/scene/prop/storyboard/voice/variant/other；storyboard 是分镜资产，可被分镜段 refIds 引用（旧字段 storyboardIds 仍兼容）。variant = 变体卡：必须带 asset.parentId（场景卡 = 角度素材；道具卡 = 角度 / 状态；角色卡 = 表情 / 造型），不进资产库主列表、不占「图N」编号与资产闸门，编号按父卡 角N（场景）/ 变N（道具 / 角色）；删除主卡会连带删掉它的变体卡。import 会连同提示词与附件一起从另一个项目复制（一对一）；generate 用已配置的生图接口；tts 用已配置的语音接口；fillPrompt 用 DSH 默认模型按 H3 规范补提示词（没有默认模型时回落到设置里的识图接口）；给场景卡 fillPrompt 时如果这张场景还没有变体卡，会固定建 3 张标准机位卡：平视图（主图）、对向反向平视回望图（主图 + 平视图）、90°垂直正俯上帝视角（前三张），无需 DSH 模型；旧版 5 张机位会自动升级。',
       parameters: {
         type: 'object',
         properties: {
@@ -2249,7 +2393,10 @@ export function apply(ctx) {
             const r = await fillAssetPrompt(store, { projectId, assetId: str(args.assetId), append: !!args.append, askModel });
             return {
               ok: true, assetId: str(args.assetId), rev: r.project.rev,
-              text: '✅ 已补提示词（' + (r.usedImage ? '依据图片识别' : (r.hadImage ? '依据设定集，默认模型不支持图片' : '依据设定集')) + '）：\n' + r.text,
+              text: '✅ 已补提示词（' + (r.usedImage ? '依据图片识别' : (r.hadImage ? '依据设定集，默认模型不支持图片' : '依据设定集')) + '）：\n' + r.text
+                + (r.angleAdded ? '\n场景机位：已建 ' + r.angleAdded + ' 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），可在场景卡的「变体」弹窗里看。' : '')
+                + (r.angleUpgraded ? '\n场景机位：旧 5 张机位卡已升级为新的 3 张标准机位'
+                  + (r.angleRemoved ? '，清理了 ' + r.angleRemoved + ' 张多余机位（侧向 / 越肩）' : '') + '。' : ''),
             };
           }
           if (action === 'sync') {
@@ -2281,6 +2428,7 @@ export function apply(ctx) {
               p.assets.push({
                 id, kind: parentId ? 'variant' : patch.kind, parentId,
                 name: str(patch.name) || (parentId ? (parentName + suffix) : ''),
+                desc: str(patch.desc),
                 aspect: str(patch.aspect) || (parentAsset && parentAsset.aspect) || p.brief.aspect,
                 refId: str(patch.refId), prompt: str(patch.prompt),
                 negative: str(patch.negative), status: patch.status || 'todo', origin: 'manual',
@@ -2297,7 +2445,7 @@ export function apply(ctx) {
           const updated = await store.mutateProject(projectId, (p) => {
             const a = p.assets.find((x) => x.id === assetId);
             if (!a) throw new Error('资产不存在');
-            ['kind', 'name', 'aspect', 'refId', 'prompt', 'negative', 'status', 'voice', 'ttsText', 'gender'].forEach((k) => {
+            ['kind', 'name', 'desc', 'aspect', 'refId', 'prompt', 'negative', 'status', 'voice', 'ttsText', 'gender'].forEach((k) => {
               if (patch[k] != null) a[k] = str(patch[k]);
             });
             if (patch.parentId != null) {
@@ -2346,7 +2494,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_autofill',
-      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 六步全跑；只传其中几项（如 ["brief"]）就只改那几步。资产库阶段只补文字提示词，不自动出图。默认等任务跑完返回；wait:false 只排队。',
+      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 六步全跑；只传其中几项（如 ["brief"]）就只改那几步。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
       parameters: {
         type: 'object',
         properties: {
@@ -2619,7 +2767,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_prompts',
-      description: '提示词设置（短剧流水线的自定义提示词模板）。key：brief 立项 / bible 设定资产 / script 剧本 / shots 分镜 / shotOptimize 分镜优化 / assetSystem 资产通用指令 / assetCharacter 角色 / assetScene 场景 / assetProp 道具 / assetStoryboard 分镜图 / assetVoice 音色 / assetVariant 变体与角度 / assetOther 其它。action=get 读当前值（空字符串 = 用内置默认，返回里同时给出内置文本对照）；action=list 列出全部键、内置默认、可用变量与「画风预设」清单；action=set 写 key=text（text 传空 = 清空、用回内置）；action=reset 等于 set 成空。asset* 与 shotOptimize 由插件自己直接用（资产库补提示词 / 分镜段 AI 优化）；brief / bible / script / shots 由你（agent）在写立项、设定、剧本、分镜前读取并照着写——用户说「按我的剧本提示词写」时，先 get 再动笔。',
+      description: '提示词设置（短剧流水线的自定义提示词模板）。key：brief 立项 / bible 设定资产 / script 剧本 / shots 分镜 / shotOptimize 分镜优化 / assetSystem 资产通用指令 / assetCharacter 角色 / assetScene 场景 / assetSceneAngle 场景机位补充规则 / assetProp 道具 / assetStoryboard 分镜图 / assetVoice 音色 / assetVariant 变体与角度 / assetOther 其它。action=get 读当前值（空字符串 = 用内置默认，返回里同时给出内置文本对照）；action=list 列出全部键、内置默认、可用变量与「画风预设」清单；action=set 写 key=text（text 传空 = 清空、用回内置）；action=reset 等于 set 成空。asset* 与 shotOptimize 由插件自己直接用（资产库补提示词 / 场景标准机位卡 / 分镜段 AI 优化）；brief / bible / script / shots 由你（agent）在写立项、设定、剧本、分镜前读取并照着写——用户说「按我的剧本提示词写」时，先 get 再动笔。',
       parameters: {
         type: 'object',
         properties: {
