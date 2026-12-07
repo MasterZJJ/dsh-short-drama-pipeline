@@ -18,7 +18,7 @@ import {
 } from './prompts.js';
 import {
   screenplayText, screenplaySection, parseScreenplayScenes, scenesToMarkdown,
-  mergeScreenplay, coerceScenes,
+  mergeScreenplay, coerceScenes, splitScreenplay,
 } from './screenplay.js';
 import { extractJson } from './h3.js';
 
@@ -295,7 +295,7 @@ function spreadClip(text, max) {
 /** 立项 / 设定集的材料：有剧本读剧本（整本小说的改编稿），没有剧本才回小说原文。 */
 function storySource(project) {
   const doc = screenplayText(project);
-  if (doc) return spreadClip(doc, MAX_STORY);
+  if (doc) return { label: '剧本正文（节选）', text: spreadClip(doc, MAX_STORY) };
   const chapters = arr(project.novel && project.novel.chapters);
   if (chapters.length) {
     let out = '';
@@ -308,7 +308,7 @@ function storySource(project) {
       }
       out += (out ? '\n\n' : '') + piece;
     }
-    return out;
+    return { label: '小说原文（节选）', text: out };
   }
   const scenes = [];
   arr(project.episodes).forEach((ep) => {
@@ -316,7 +316,93 @@ function storySource(project) {
       scenes.push((str(s.heading) ? str(s.heading) + '\n' : '') + str(s.body));
     });
   });
-  return clip(scenes.join('\n\n'), MAX_STORY);
+  return { label: '已有分场（节选）', text: clip(scenes.join('\n\n'), MAX_STORY) };
+}
+
+/**
+ * 全本集索引：每集一行（集号 · 标题 · 开头摘要）。
+ * 立项 / 设定集只看剧本的节选会漏掉中段，整本索引让它们看见全剧的骨架。
+ */
+function screenplayIndex(project) {
+  const doc = screenplayText(project);
+  if (!doc) return '';
+  const sections = splitScreenplay(doc).sections;
+  if (!sections.length) return '';
+  return sections.map((s) => {
+    const digest = str(s.body).replace(/\s+/g, ' ').trim().slice(0, 160);
+    return '- 第' + s.no + '集' + (s.title ? ' · ' + s.title : '') + (digest ? '：' + digest : '');
+  }).join('\n');
+}
+
+/**
+ * 全本上下文：给剧本阶段用。
+ * 每一集都是单独一次模型调用，没有上下文就会各写各的（人名漂、称呼变、语气不一致）。
+ */
+function seriesContext(project, ep, no) {
+  const parts = [];
+  const others = arr(project.episodes)
+    .filter((e) => e.id !== ep.id)
+    .map((e) => '第' + episodeNo(project, e) + '集 ' + str(e.title))
+    .filter(Boolean);
+  if (others.length) parts.push('本剧其它集：' + others.join('；'));
+  const doc = screenplayText(project);
+  const written = doc
+    ? splitScreenplay(doc).sections.filter((s) => s.no !== no)
+      .map((s) => '第' + s.no + '集' + (s.title ? '·' + s.title : ''))
+    : [];
+  if (written.length) parts.push('已写成剧本的集：' + written.join('、'));
+  const logline = str(project.brief.logline).trim();
+  if (logline) parts.push('一句话梗概：' + logline);
+  const chars = arr(project.bible.characters).map((c) => str(c.name)).filter(Boolean);
+  if (chars.length) parts.push('已知角色：' + chars.join('、'));
+  const anchor = str(project.bible.styleAnchor).trim();
+  if (anchor) parts.push('全片视觉总锚：' + anchor);
+  return parts.join('\n');
+}
+
+/** 本集分场清单（一行一场）：分镜模板的上下文，别让相邻两场互相看不见。 */
+function sceneListBrief(scenes) {
+  return arr(scenes)
+    .map((s, i) => (i + 1) + '. ' + (str(s.heading) || ('第' + (i + 1) + '场')))
+    .join('\n');
+}
+
+/** 提示词里出现「切到 / 镜头切 / 转场」这类换机位说法时的切点。 */
+const CUT_WORDS = ['切到', '切至', '镜头切', '画面切', '转场', '另一个镜头', '镜头转向'];
+
+/**
+ * 一条提示词里写了多个机位 → 按切点拆成多段（一段一个镜头）。
+ * 切点落在台词 <d>…</d> 里就不拆：会把一句话劈成两半。
+ */
+export function splitMultiCamera(text) {
+  const s = str(text);
+  if (!s) return [];
+  const marks = [];
+  CUT_WORDS.forEach((word) => {
+    let at = s.indexOf(word);
+    while (at >= 0) {
+      marks.push({ at, word });
+      at = s.indexOf(word, at + word.length);
+    }
+  });
+  if (!marks.length) return [s];
+  marks.sort((a, b) => a.at - b.at);
+  for (const mark of marks) {
+    const before = s.slice(0, mark.at);
+    const open = (before.match(/<d>/g) || []).length;
+    const close = (before.match(/<\/d>/g) || []).length;
+    if (open !== close) return [s];
+  }
+  const chunks = [];
+  let start = 0;
+  marks.forEach((mark) => {
+    const piece = s.slice(start, mark.at).trim();
+    if (piece) chunks.push(piece);
+    start = mark.at + mark.word.length;
+  });
+  const tail = s.slice(start).replace(/^[\s:：,，、-]+/, '').trim();
+  if (tail) chunks.push(tail);
+  return chunks.length > 1 ? chunks : [s];
 }
 
 /** 这一集的原文：优先剧本里这一集的分节，其次对应章节，最后已有分场正文。 */
@@ -451,14 +537,17 @@ async function stageScreenplay(store, { projectId, settings, askModel, episodeId
         episodeNo: no,
         episodeTitle: ep.title,
         chapterTitle: title,
-        chapterText: clip(chapterText, MAX_SOURCE),
+        // 长章不能只留开头：结尾的悬念、翻转都在后头。这里取「开头 + 结尾」。
+        chapterText: spreadClip(chapterText, MAX_SOURCE),
+        seriesContext: seriesContext(project, ep, no),
         aspect: project.brief.aspect,
         targetDuration: targetSeconds,
       };
       const system = renderTemplate(promptFor(settings, 'screenplay'), vars);
       const text = await askText(askModel, {
         system,
-        prompt: '请把「' + title + '」这一章改写成第 ' + no + ' 集的剧本，只输出 `### 第N场 …` 的场段正文。',
+        prompt: '请把「' + title + '」这一章改写成第 ' + no + ' 集的剧本，只输出 `### 第N场 …` 的场段正文。'
+          + '\n这一集是全剧第 ' + no + ' 集，人物称呼与说话方式要承接前面各集。',
         maxTokens: 16000,
         temperature: 0.6,
       });
@@ -505,9 +594,11 @@ async function stageBrief(store, { projectId, settings, askModel, onProgress }) 
   };
   const system = renderTemplate(promptFor(settings, 'brief'), vars);
   const source = storySource(project);
+  const index = screenplayIndex(project);
   const prompt = [
-    source ? '小说原文（节选）：\n' + source : '',
-    '请按 system 里说的 JSON 结构，输出整部短剧的立项。已有信息为空时从原文提炼；已有信息不为空时保留其中仍然成立的部分。',
+    source ? source.label + '：\n' + source.text : '',
+    index ? '全本集索引（每集开头）：\n' + index : '',
+    '请按 system 里说的 JSON 结构，输出整部短剧的立项。已有信息为空时从剧本提炼；已有信息不为空时保留其中仍然成立的部分。',
   ].filter(Boolean).join('\n\n');
   const obj = await askJson(askModel, { system, prompt, maxTokens: 1600, temperature: 0.6 });
   const brief = obj && obj.brief && typeof obj.brief === 'object' ? obj.brief : obj;
@@ -533,11 +624,13 @@ async function stageBible(store, { projectId, settings, askModel, onProgress }) 
   };
   const system = renderTemplate(promptFor(settings, 'bible'), vars);
   const source = storySource(project);
+  const index = screenplayIndex(project);
   const known = [['characters', '角色'], ['scenes', '场景'], ['props', '道具'], ['voices', '声音']]
     .map(([key, label]) => label + '：' + (arr(project.bible[key]).map((x) => x.name).join('、') || '（空）'))
     .join('；');
   const prompt = [
-    source ? '小说原文（节选）：\n' + source : '',
+    source ? source.label + '：\n' + source.text : '',
+    index ? '全本集索引（每集开头）：\n' + index : '',
     '已有设定（同名条目保留原来的 id，描述可以补全）：' + known,
     '请按 system 里说的 JSON 结构输出设定集。',
   ].filter(Boolean).join('\n\n');
@@ -665,58 +758,71 @@ async function stageScript(store, { projectId, settings, askModel, episodeId, sc
   const done = [];
   const skipped = [];
   const synced = [];
-  const screenplay = screenplayText(project);
+  const mismatched = [];
+  const chapters = arr(project.novel && project.novel.chapters);
   for (let i = 0; i < episodes.length; i += 1) {
     const ep = episodes[i];
-    // 剧本里已经有这一集（## 第N集 → ### 第N场）：直接拆成结构化的场，
-    // 不再让模型重写一遍——用户改了剧本，分场剧本就跟着变，两边不会各说各话。
-    const fromDoc = screenplay
-      ? parseScreenplayScenes((screenplaySection(screenplay, episodeNo(project, ep)) || {}).body || '')
-      : [];
-    if (fromDoc.length) {
-      const same = arr(ep.script && ep.script.scenes).length === fromDoc.length
-        && arr(ep.script.scenes).every((s, idx) => str(s.heading) === fromDoc[idx].heading
-          && str(s.body) === fromDoc[idx].body);
-      if (!same) {
-        await store.mutateProject(projectId, (p) => {
-          const e = findEpisode(p, ep.id);
-          if (!e) return;
-          e.script.scenes = fromDoc.map((s, idx) => ({
-            id: uid('sc'),
-            heading: str(s.heading).trim() || ('第' + (idx + 1) + '场'),
-            body: str(s.body),
-            no: idx + 1,
-          }));
-          // 分场换了，旧分镜的 sceneId 不再指向任何一场：清空，避免分镜页按场筛选时错位。
-          arr(e.shots).forEach((s) => { s.sceneId = ''; });
-        });
-      }
-      synced.push(ep.title);
-      onProgress((i + 1) / episodes.length);
-      continue;
-    }
+    const no = episodeNo(project, ep);
+    const screenplay = screenplayText(project);
+    const section = screenplay ? screenplaySection(screenplay, no) : null;
+    // 剧本里已经有这一集（## 第N集 → ### 第N场）：分场必须跟剧本一一对应。
+    const fromDoc = section ? parseScreenplayScenes(section.body) : [];
     const source = episodeSource(project, ep);
-    if (!source.text) { skipped.push(ep.title + '（没有原文）'); continue; }
+    if (!source.text && !fromDoc.length) { skipped.push(ep.title + '（没有原文）'); continue; }
+    // 「参考章节」要真的是小说那一章；没有章节原文时才退回剧本正文。
+    const chapter = ep.chapterIndex != null
+      ? chapters.find((c) => num(c.index) === num(ep.chapterIndex))
+      : null;
+    const novelText = str(chapter && chapter.text).trim();
     const vars = {
       projectName: project.name,
       episodeTitle: ep.title,
       logline: project.brief.logline,
       styleAnchor: project.bible.styleAnchor,
       assets: assetsBrief(project),
-      chapterTitle: source.title,
-      chapterText: clip(source.text, MAX_SOURCE),
+      // 分场阶段的模板自己写明：剧本里已有这一集时只整理，不另起一套情节。
+      screenplay: fromDoc.length ? scenesToMarkdown(fromDoc) : str(source.text),
+      chapterTitle: str(chapter && chapter.title) || str(section && section.title) || ep.title,
+      chapterText: novelText ? clip(novelText, MAX_SOURCE) : (fromDoc.length ? '' : clip(str(source.text), MAX_SOURCE)),
     };
     const system = renderTemplate(promptFor(settings, 'script'), vars);
-    const obj = await askJson(askModel, {
+    const ask = (extra) => askJson(askModel, {
       system,
       prompt: '请为《' + ep.title + '》写分场剧本，只输出 system 里约定的 JSON：{"scenes":[...]}。'
         + '\n本集目标时长 ' + Math.max(10, num(project.brief.targetDuration, 60) || 60)
-        + ' 秒，按这个时长控制场数与正文长度。',
+        + ' 秒，按这个时长控制场数与正文长度。'
+        + (fromDoc.length
+          ? '\n本集剧本已经分了 ' + fromDoc.length + ' 场：只把它们整理成 JSON，不要另起一套情节，'
+            + '不要合并或拆散场，场数必须是 ' + fromDoc.length + '。'
+          : '')
+        + (extra || ''),
       maxTokens: 8000,
       temperature: 0.6,
     });
-    const scenes = arr(obj && obj.scenes);
-    if (!scenes.length) throw new Error(ep.title + '：模型没有返回分场');
+    let scenes = [];
+    try {
+      const obj = await ask('');
+      scenes = arr(obj && obj.scenes);
+      // 剧本有分场时场数必须对得上；对不上再问一次。
+      if (fromDoc.length && scenes.length && scenes.length !== fromDoc.length) {
+        const retry = await ask('\n注意：场数必须是 ' + fromDoc.length + '，与本集剧本一一对应。');
+        const again = arr(retry && retry.scenes);
+        if (again.length === fromDoc.length) scenes = again;
+      }
+    } catch (e) {
+      // 模型这一集失败：剧本里已经有分场就直接拆回来，不让这一集空着。
+      if (!fromDoc.length) throw e;
+      scenes = fromDoc.map((s) => ({ heading: s.heading, body: s.body }));
+      synced.push(ep.title);
+    }
+    if (!scenes.length) {
+      if (!fromDoc.length) throw new Error(ep.title + '：模型没有返回分场');
+      scenes = fromDoc.map((s) => ({ heading: s.heading, body: s.body }));
+    }
+    if (fromDoc.length && scenes.length !== fromDoc.length) {
+      mismatched.push(ep.title + '（模型 ' + scenes.length + ' 场 → 按剧本 ' + fromDoc.length + ' 场）');
+      scenes = fromDoc.map((s) => ({ heading: s.heading, body: s.body }));
+    }
     await store.mutateProject(projectId, (p) => {
       const e = findEpisode(p, ep.id);
       if (!e) return;
@@ -732,10 +838,11 @@ async function stageScript(store, { projectId, settings, askModel, episodeId, sc
     done.push(ep.title);
     onProgress((i + 1) / episodes.length);
   }
-  if (!done.length && !synced.length) throw new Error('没有写成任何一集：' + skipped.join('、'));
+  if (!done.length) throw new Error('没有写成任何一集：' + skipped.join('、'));
   const parts = [];
-  if (synced.length) parts.push('按剧本同步 ' + synced.length + ' 集');
   if (done.length) parts.push('模型写了 ' + done.length + ' 集');
+  if (synced.length) parts.push('模型失败，按剧本拆回 ' + synced.length + ' 集');
+  if (mismatched.length) parts.push('场数与剧本不一致：' + mismatched.join('、'));
   return parts.join('；') + (skipped.length ? '，跳过 ' + skipped.length + ' 集' : '');
 }
 
@@ -780,6 +887,7 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
   const codes = assetCodeMap(project.assets);
   const done = [];
   let totalShots = 0;
+  let splitShots = 0;
   const targetSeconds = Math.max(10, num(project.brief.targetDuration, 60) || 60);
   for (let ei = 0; ei < episodes.length; ei += 1) {
     const ep = episodes[ei];
@@ -790,6 +898,7 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
     const perScene = targetSeconds / scenes.length;
     const guideShots = Math.max(2, Math.round(perScene / 8));
     const maxShots = guideShots + 1;
+    const sceneList = sceneListBrief(scenes);
     const built = [];
     for (let si = 0; si < scenes.length; si += 1) {
       const scene = scenes[si];
@@ -797,25 +906,49 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
         episodeTitle: ep.title,
         sceneHeading: str(scene.heading),
         sceneBody: clip(scene.body, MAX_SOURCE),
+        sceneList,
+        sceneIndex: si + 1,
+        sceneCount: scenes.length,
         aspect: project.brief.aspect,
         assets: assetsBrief(project),
         voices: voicesBrief(project),
         styleAnchor: project.bible.styleAnchor,
       };
       const system = renderTemplate(promptFor(settings, 'shots'), vars);
-      const obj = await askJson(askModel, {
+      const ask = (extra) => askJson(askModel, {
         system,
         prompt: '请为「' + (str(scene.heading) || '第' + (si + 1) + '场') + '」写分镜段，只输出 system 里约定的 JSON：{"shots":[...]}。'
           + '\n本集目标时长 ' + targetSeconds + ' 秒，共 ' + scenes.length + ' 场；这一场约 '
-          + Math.round(perScene) + ' 秒，建议 ' + guideShots + ' 段，最多 ' + maxShots + ' 段。',
+          + Math.round(perScene) + ' 秒，建议 ' + guideShots + ' 段，最多 ' + maxShots + ' 段。'
+          + '\n一段就是一个镜头：固定景别、固定机位、一条连续拍摄；这一场至少要写 2 段。'
+          + (extra || ''),
         maxTokens: 8000,
         temperature: 0.55,
       });
-      const rawShots = arr(obj && obj.shots).slice(0, maxShots);
+      const first = await ask('');
+      let rawShots = arr(first && first.shots);
+      // 一个分场至少两个分镜：模型只给一段时再问一次。
+      if (rawShots.length < 2) {
+        const retry = await ask('\n注意：这一场至少要写 2 段，每段一个镜头（一个机位、一条连续拍摄）。');
+        const more = arr(retry && retry.shots);
+        if (more.length > rawShots.length) rawShots = more;
+      }
       if (!rawShots.length) throw new Error(ep.title + ' 第' + (si + 1) + '场：模型没有返回分镜');
-      rawShots.forEach((raw) => {
-        const videoPrompt = str(raw && raw.videoPrompt).trim();
-        if (!videoPrompt) return;
+      const capped = rawShots.slice(0, maxShots);
+      // 一条提示词里写了多个机位 → 拆成多段，每段一个镜头。
+      const expanded = [];
+      capped.forEach((raw) => {
+        const text = str(raw && raw.videoPrompt).trim();
+        if (!text) return;
+        const chunks = splitMultiCamera(text);
+        chunks.forEach((chunk, idx) => {
+          expanded.push({ raw, chunk, parts: chunks.length, part: idx + 1 });
+        });
+      });
+      expanded.forEach((item) => {
+        const raw = item.raw;
+        const videoPrompt = item.chunk;
+        if (item.parts > 1) splitShots += 1;
         const refIds = [];
         arr(raw && raw.refs).forEach((token) => {
           const asset = resolveRefToken(project, codes, token);
@@ -826,11 +959,13 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
           const asset = resolveVoiceToken(project, codes, token);
           if (asset && voiceIds.indexOf(asset.id) < 0 && voiceIds.length < 3) voiceIds.push(asset.id);
         });
+        const baseTitle = str(raw && raw.title).trim() || ('第' + (built.length + 1) + '段');
+        const total = num(raw && raw.duration, 8);
         built.push({
           id: uid('sh'),
           sceneId: scene.id,
-          title: str(raw && raw.title).trim() || ('第' + (built.length + 1) + '段'),
-          duration: Math.min(15, Math.max(4, num(raw && raw.duration, 8))),
+          title: item.parts > 1 ? (baseTitle + '（' + item.part + '/' + item.parts + '）') : baseTitle,
+          duration: Math.min(15, Math.max(4, Math.round(total / item.parts))),
           aspect: '',
           resolution: SHOT_RESOLUTION_DEFAULT,
           refIds,
@@ -839,7 +974,7 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
           voiceIds,
           voiceId: voiceIds[0] || '',
           videoPrompt,
-          note: '',
+          note: item.parts > 1 ? '提示词里写了 ' + item.parts + ' 个机位，已按切点拆成 ' + item.parts + ' 段（一段一个镜头）' : '',
           dialogue: '',
           size: '近景',
           camera: '',
@@ -858,7 +993,8 @@ async function stageShots(store, { projectId, settings, askModel, episodeId, sco
     onProgress((ei + 1) / episodes.length);
   }
   if (!done.length) throw new Error('没有可写分镜的集：这些集还没有分场剧本');
-  return '写了 ' + done.length + ' 集 / ' + totalShots + ' 段';
+  return '写了 ' + done.length + ' 集 / ' + totalShots + ' 段（一段一个镜头）'
+    + (splitShots ? '；按切点拆出 ' + splitShots + ' 段' : '');
 }
 
 async function stageShotOptimize(store, { projectId, settings, askModel, episodeId, scope, onProgress }) {

@@ -111,7 +111,7 @@ function render(label) {
   return html;
 }
 
-for (const stage of ['brief', 'bible', 'assets', 'script', 'shots', 'final']) {
+for (const stage of ['screenplay', 'brief', 'bible', 'assets', 'script', 'shots', 'final']) {
   api.S.stage = stage;
   const stageHtml = render('stage ' + stage);
   // 0.21：阶段检查模块整体移除——任何阶段页都不再出现检查卡与「完成本阶段并继续」
@@ -121,6 +121,22 @@ for (const stage of ['brief', 'bible', 'assets', 'script', 'shots', 'final']) {
   // 阶段页没有大标题，但读屏要能读到页面名
   if (!stageHtml.includes('sdp-sr-only')) throw new Error(stage + ' must keep a screen-reader heading');
 }
+
+// 0.39：剧本页——整本 Markdown 直接可编辑，也能切预览；空态给生成入口。
+api.S.stage = 'screenplay';
+const spEdit = render('stage screenplay');
+if (!spEdit.includes('《门缝里的字条》剧本')) throw new Error('screenplay text must render');
+if (!spEdit.includes('sdp-md-src')) throw new Error('screenplay editor missing');
+if (!spEdit.includes('重新生成')) throw new Error('screenplay regenerate action missing');
+api.S.spMode = 'preview';
+const spPreview = render('stage screenplay preview');
+if (!spPreview.includes('class="sdp-md"') || !spPreview.includes('第1场')) throw new Error('screenplay preview missing');
+api.S.spMode = 'edit';
+const spText = api.S.project.screenplay.text;
+api.S.project.screenplay.text = '';
+const spEmpty = render('stage screenplay empty');
+if (!spEmpty.includes('生成整本剧本')) throw new Error('screenplay empty state missing');
+api.S.project.screenplay.text = spText;
 
 api.S.stage = 'shots';
 const shotsBoard = render('shots params');
@@ -183,7 +199,7 @@ if (!headEl) throw new Error('shot header missing');
 if (typeof headEl.props.onClick === 'function') throw new Error('clicking the shot header must not collapse the card');
 if (shotsBoard.includes('sdp-shot-chev')) throw new Error('collapse chevron must be gone');
 if (!shotsBoard.includes('sdp-shot-body')) throw new Error('shot body must always render');
-if (!shotsBoard.includes('第 5 步 / 共 6 步')) throw new Error('stage counter must use the real stage count');
+if (!shotsBoard.includes('第 6 步 / 共 7 步')) throw new Error('stage counter must use the real stage count');
 if (shotsBoard.includes('class="sdp-dock')) throw new Error('old floating dock must be gone');
 api.S.jobs = [{ id: 'job_dock', kind: 'video', targetId: demo.episodes[0].shots[0].id, status: 'running', progress: 0.42, message: '准备参考图' }];
 const shotsRun = render('shots dock running');
@@ -652,7 +668,7 @@ if (novelModal.includes('用漫剧老李 H3 生成') || novelModal.includes('sdp
 if (novelModal.includes('重试检测') || novelModal.includes('forest-laoli-h3')) throw new Error('H3 skill probe UI must be gone from novel import');
 if (!novelModal.includes('导入并完善')) throw new Error('auto-complete import label missing');
 if (!novelModal.includes('导入后自动完善')) throw new Error('auto-complete toggle missing');
-for (const label of ['立项', '设定集', '资产库', '分场剧本', '分镜段', '分镜完善']) {
+for (const label of ['剧本', '立项', '设定集', '资产库', '分场剧本', '分镜段', '分镜完善']) {
   if (!novelModal.includes(label)) throw new Error('auto-complete stage missing: ' + label);
 }
 if (!novelModal.includes('deepseek/deepseek-flash')) throw new Error('auto-complete must show the DSH text model');
@@ -675,19 +691,19 @@ api.S.modal = 'settings'; render('modal settings');
 if (!code.includes("value: 'h3'")) throw new Error('H3 protocol option missing in settings');
 if (!code.includes('settingsProtocolH3')) throw new Error('H3 protocol label missing in settings');
 
-// 0.31 提示词设置：六页签、资产库分类型、变量 chip、自定义小圆点
+// 0.31 / 0.39 提示词设置：七页签（多一整本剧本）、资产库分类型、变量 chip、自定义小圆点
 api.S.modal = 'prompts';
 api.S.promptTab = 'brief';
 api.S.promptAssetKey = 'assetCharacter';
 api.S.prompts = {
-  prompts: { brief: '自定义立项：{{projectName}} 必须写清代价。', assetVoice: '中文音色规则：低音、气声。' },
-  defaults: { brief: '内置立项：写清谁 + 想要什么 + 付什么代价。', assetVoice: '内置音色：六维音色。' },
-  placeholders: { brief: ['projectName', 'logline'], assetVoice: ['name', 'desc'] },
+  prompts: { brief: '自定义立项：{{projectName}} 必须写清代价。', assetVoice: '中文音色规则：低音、气声。', screenplay: '自定义剧本：{{chapterText}}' },
+  defaults: { brief: '内置立项：写清谁 + 想要什么 + 付什么代价。', assetVoice: '内置音色：六维音色。', screenplay: '内置剧本：把这一章写成剧本。' },
+  placeholders: { brief: ['projectName', 'logline'], assetVoice: ['name', 'desc'], screenplay: ['chapterTitle', 'chapterText'] },
   keys: ['brief'],
 };
 elementLog.length = 0;
 const promptsModal = render('modal prompts');
-for (const label of ['提示词设置', '立项', '设定资产', '剧本', '分镜', '分镜优化', '资产库']) {
+for (const label of ['提示词设置', '整本剧本', '立项', '设定资产', '分场剧本', '分镜', '分镜优化', '资产库']) {
   if (!promptsModal.includes(label)) throw new Error('prompts modal tab missing: ' + label);
 }
 if (!promptsModal.includes('自定义立项')) throw new Error('custom prompt must load into the editor');
@@ -695,6 +711,12 @@ if (!promptsModal.includes('{{projectName}}')) throw new Error('variable chip mi
 if (!promptsModal.includes('sdp-pset-dot')) throw new Error('customized group needs a dot');
 if (!promptsModal.includes('agent 写这一阶段前读取')) throw new Error('brief prompts must say who reads them');
 if (!promptsModal.includes('填入内置默认')) throw new Error('load-builtin button missing');
+api.S.promptTab = 'screenplay';
+const promptsScreenplay = render('modal prompts screenplay');
+if (!promptsScreenplay.includes('自定义剧本') || !promptsScreenplay.includes('{{chapterText}}')) {
+  throw new Error('screenplay prompt tab must load its template and variables');
+}
+api.S.promptTab = 'brief';
 api.S.promptTab = 'asset';
 elementLog.length = 0;
 const promptsAssets = render('modal prompts assets');
@@ -889,14 +911,14 @@ const en = render('English assets');
 if (!en.includes('Short drama pipeline')) throw new Error('English title missing');
 if (!en.includes('Assets')) throw new Error('English stage title missing');
 
-// Gates: demo should pass brief/bible/assets/script/shots, fail final.
+// Gates: demo should pass screenplay/brief/bible/assets/script/shots, fail final.
 ctx.locale.getLocale = () => ({ locale: 'zh' });
 const gates = {};
-for (const stage of ['brief', 'bible', 'assets', 'script', 'shots', 'final']) {
+for (const stage of ['screenplay', 'brief', 'bible', 'assets', 'script', 'shots', 'final']) {
   gates[stage] = api.checkStage(demo, stage, demo.episodes[0]).ok;
 }
 console.log('gates', gates);
-for (const s of ['brief', 'bible', 'assets', 'script', 'shots']) if (!gates[s]) throw new Error('demo should pass ' + s);
+for (const s of ['screenplay', 'brief', 'bible', 'assets', 'script', 'shots']) if (!gates[s]) throw new Error('demo should pass ' + s);
 if (gates.final) throw new Error('empty final must fail');
 
 console.log('CLIENT SMOKE OK');

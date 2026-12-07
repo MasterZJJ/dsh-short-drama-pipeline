@@ -149,6 +149,30 @@ assert.deepEqual(project.episodes.map((e) => e.chapterIndex), [1, 2]);
 assert.match(project.episodes[0].script.scenes[0].body, /对折的字条/);
 assert.equal(project.episodes[0].title, '第一章 门缝');
 
+// 3.5 剧本（整本 Markdown，0.39）：写 / 读 / 状态 / 导出
+const spText = [
+  '# 《门缝里的字条》剧本',
+  '',
+  '## 第1集 · 第一章 门缝',
+  '',
+  '### 第1场 夜·出租屋玄关',
+  '',
+  '林小满蹲下，指尖先碰到纸的凉。',
+  '',
+  '## 第2集 · 第二章 字迹',
+  '',
+  '### 第1场 夜·出租屋玄关',
+  '',
+  '手机灯下，字迹和母亲一模一样。',
+].join('\n');
+const spUpd = await run('sdp_update_project', { projectId: pid, screenplay: { text: spText } });
+assert.match(spUpd.text, /剧本（整本 Markdown）：\d+ 字 · 2 集/);
+assert.equal((await run('sdp_get_screenplay', { projectId: pid })).text, spText, 'screenplay is stored verbatim');
+const spOne = await run('sdp_get_screenplay', { projectId: pid, episodeId: project.episodes[1].id });
+assert.match(spOne.text, /^## 第2集/, 'one episode reads only its own section');
+assert.equal(checkStage(await store.readProject(pid), 'screenplay').ok, true, 'screenplay gate passes');
+assert.match((await run('sdp_status', { projectId: pid })).text, /项目·剧本/);
+
 // 4. episode content: scenes + shot prompt body
 const ep1 = project.episodes[0];
 const epUpd = await run('sdp_update_episode', {
@@ -203,7 +227,7 @@ assert.deepEqual(ep1Shot.assetIds, [addA.assetId], 'assetIds projected from refI
 const status = await run('sdp_status', { projectId: pid, episodeId: ep1.id });
 assert.match(status.text, /script/);
 const exp = await run('sdp_export', { projectId: pid, episodeId: ep1.id });
-for (const m of ['## 立项', '## 设定集', '## 分场剧本', '## 资产卡', '## 分镜段', '【第1段']) {
+for (const m of ['## 剧本', '## 立项', '## 设定集', '## 分场剧本', '## 资产卡', '## 分镜段', '【第1段']) {
   assert.ok(exp.text.includes(m), 'export missing ' + m);
 }
 project = await store.readProject(pid);

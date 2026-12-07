@@ -2527,7 +2527,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_import_novel',
-      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集。导入后第一步是用 sdp_autofill stages=["screenplay"] 把整本小说改写成 Markdown 剧本（提示词设置 → 整本剧本），立项 / 设定集 / 资产库 / 分场剧本都从剧本走；这一步之前的分场只是整章原文。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。',
+      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集。导入后按「提示词设置」跑完整条流水线：剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜 → 分镜完善（默认七步全跑；stages 传数组就只跑其中几步，stages=[] 只导入不生成）。剧本阶段把整本小说改写成 Markdown 剧本（## 第N集 / ### 第N场），立项 / 设定集读它，资产库从设定集建卡，分场剧本按「分场剧本」模板整理它，分镜按「分镜」模板把每个分场拆成多个镜头（一段一个镜头）。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。默认等流水线跑完返回；wait:false 只排队并返回 jobId。',
       parameters: {
         type: 'object',
         properties: {
@@ -2536,31 +2536,70 @@ export function apply(ctx) {
           styleId: { type: 'string', description: '画风预设 id（提示词设置 → 画风）；选中后写进设定集视觉总锚 bible.styleAnchor' },
           style: { type: 'string', description: '直接给一段画风描述（覆盖 styleId 的正文）' },
           aspect: { type: 'string', enum: SHOT_RATIOS, description: '交付画幅（9:16 / 16:9 / 1:1 …），写进立项' },
+          stages: {
+            type: 'array', items: { type: 'string', enum: AUTOFILL_STAGES },
+            description: '导入后要跑的阶段；不传 = 七步全跑；[] = 只导入不生成',
+          },
+          episodeId: { type: 'string', description: '只处理这一集（分场剧本 / 分镜段 / 分镜完善 用）' },
+          scope: { type: 'string', enum: ['all', 'first'], description: '全部集 / 只第 1 集' },
+          wait: { type: 'boolean', description: '默认 true 等流水线跑完；false 立刻返回 jobId' },
+          timeoutSec: { type: 'number', description: '等待上限，默认 900 秒' },
         },
         required: ['projectId', 'text'], additionalProperties: false,
       },
-      output: out({ created: { type: 'integer' }, chapters: { type: 'integer' } }),
-      timeoutMs: 60000,
+      output: out({ created: { type: 'integer' }, chapters: { type: 'integer' }, jobId: { type: 'string' } }),
+      timeoutMs: 900000,
       async execute(args) {
         try {
           const settings = await store.getSettings();
           const preset = styleById(stylePresetsOf(settings), str(args.styleId));
+          const projectId = str(args.projectId);
           const r = await store.importNovel(str(args.projectId), {
             text: str(args.text), title: str(args.title), createEpisodes: args.createEpisodes !== false,
             aspect: str(args.aspect),
             style: str(args.style).trim() || (preset ? preset.prompt : ''),
           });
           const lines = r.chapters.map((c) => '- 第' + c.index + '章 ' + c.title + '（' + c.chars + ' 字）');
+          // 导入之后按顺序跑完整条流水线（剧本 → 立项 → 设定集 → 资产库 → 分场 → 分镜 → 分镜完善）。
+          const wanted = args.stages === undefined ? AUTOFILL_STAGES.slice() : arr(args.stages).map(str);
+          const stages = normalizeStages(wanted);
+          if (!stages.length) {
+            return {
+              ok: true, created: r.created, chapters: r.chapters.length,
+              text: '✅ 已导入 ' + r.chapters.length + ' 章，新建 ' + r.created + ' 集（未跑自动完善）：\n' + lines.join('\n') + '\n\n' + projectText(r.project),
+            };
+          }
+          const job = startJob('autofill', { projectId, episodeId: str(args.episodeId), targetId: '' },
+            (j) => runAutoFill(store, {
+              projectId,
+              episodeId: str(args.episodeId),
+              stages,
+              scope: str(args.scope) || 'all',
+              askModel,
+              job: j,
+            }));
+          const order = stages.map((s) => AUTOFILL_STAGE_LABEL[s] || s).join(' → ');
+          if (args.wait === false) {
+            return {
+              ok: true, created: r.created, chapters: r.chapters.length, jobId: job.id,
+              text: '✅ 已导入 ' + r.chapters.length + ' 章，新建 ' + r.created + ' 集；⏳ 流水线已排队（job=' + job.id + '）：' + order,
+            };
+          }
+          const done = await waitJob(job, Math.max(1000, num(args.timeoutSec, 900)) * 1000);
+          const doneLines = arr(done.result && done.result.done).map((d) => '✅ ' + d.label + '：' + d.detail);
+          arr(done.result && done.result.failed).forEach((f) => doneLines.push('❌ ' + f.label + '：' + f.message));
           return {
-            ok: true, created: r.created, chapters: r.chapters.length,
-            text: '✅ 已导入 ' + r.chapters.length + ' 章，新建 ' + r.created + ' 集：\n' + lines.join('\n') + '\n\n' + projectText(r.project),
+            ok: done.status !== 'failed', created: r.created, chapters: r.chapters.length, jobId: job.id,
+            text: '✅ 已导入 ' + r.chapters.length + ' 章，新建 ' + r.created + ' 集；流水线（' + order + '）：'
+              + '\n' + (doneLines.length ? doneLines.join('\n') : '（' + (done.message || done.status) + '）')
+              + '\n\n' + projectText(done.result ? done.result.project : r.project),
           };
         } catch (e) { return FAIL(e); }
       },
     },
     {
       name: 'sdp_autofill',
-      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：剧本 / 立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 七步全跑；只传其中几项（如 ["screenplay"]）就只改那几步。剧本阶段把整本小说按「提示词设置 → 整本剧本」写成一份 Markdown 剧本（## 第N集 / ### 第N场），后面的立项、设定集都读它，分场剧本直接按集把它拆回结构化的场（不重复调模型）；没有小说原文的集直接把已有分场整理成剧本。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
+      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：剧本 / 立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 七步全跑；只传其中几项（如 ["screenplay"]）就只改那几步。剧本阶段把整本小说按「提示词设置 → 整本剧本」写成一份 Markdown 剧本（## 第N集 / ### 第N场）；立项、设定集读这份剧本（并附全本集索引）；资产库从设定集建卡；分场剧本按「分场剧本」模板把剧本里这一集整理成结构化的场（场数与剧本一致）；分镜段按「分镜」模板把每个分场拆成多个镜头，一段就是一个镜头（提示词里写了多个机位会自动按切点拆开）；分镜完善逐段按「分镜完善」模板改写。没有小说原文的集直接把已有分场整理成剧本。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
       parameters: {
         type: 'object',
         properties: {
