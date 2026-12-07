@@ -14,8 +14,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PROMPT_KEYS, normalizeStylePresets } from './prompts.js';
+import {
+  normalizeScreenplay, screenplayText, screenplayReady, splitScreenplay, parseScreenplayScenes,
+} from './screenplay.js';
 
-export const VERSION = 7;
+// 8：项目多了一份整本剧本 project.screenplay（0.39）。
+export const VERSION = 8;
 // final = 成片：分镜段直接生成的视频自动进这一类（0.14）。
 // 'variant' = 主卡（场景 / 道具 / 角色）的变体素材：parentId 指向主卡（场景角度、道具角度 / 状态、角色表情 / 造型），
 // 不进资产库主列表。
@@ -184,6 +188,8 @@ export function emptyProject(name) {
     bible: { worldview: '', styleAnchor: '', characters: [], scenes: [], props: [], voices: [] },
     assets: [],
     novel: null,
+    // 整本剧本（0.39）：小说导入后按「提示词设置 → 整本剧本」生成，后面所有阶段都从它来。
+    screenplay: normalizeScreenplay(null),
     episodes: [emptyEpisode('第1集', 1)],
     createdAt: t,
     updatedAt: t,
@@ -441,6 +447,7 @@ export function normalizeProject(raw) {
     },
     assets: [],
     novel: normalizeNovel(src.novel),
+    screenplay: normalizeScreenplay(src.screenplay),
     episodes: [],
     createdAt: num(src.createdAt, now()),
     updatedAt: num(src.updatedAt, now()),
@@ -758,7 +765,12 @@ export function checkStage(project, stage, episode) {
   const checks = [];
   const add = (ok, label) => { checks.push({ ok: !!ok, label }); };
   const ep = episode || (project.episodes && project.episodes[0]);
-  if (stage === 'brief') {
+  if (stage === 'screenplay') {
+    const text = screenplayText(project);
+    add(screenplayReady(project), '剧本正文');
+    add(splitScreenplay(text).sections.length >= 1, '按集分节（## 第N集）');
+    add(text ? parseScreenplayScenes(text).length >= 1 : false, '按场分段（### 第N场）');
+  } else if (stage === 'brief') {
     add(str(project.brief.logline).trim(), '一句话梗概');
     add(str(project.brief.genre).trim() || str(project.brief.tone).trim(), '类型或情绪落点');
     add(num(project.brief.targetDuration, 0) > 0, '单集目标时长');
@@ -820,6 +832,20 @@ export function buildExportText(project, ep) {
     list.forEach((x) => L.push('- ' + x.name + '：' + x.desc));
     L.push('');
   });
+  // 整本剧本（0.39）：交付稿里只放这一集的那一段；整本在「剧本」页导出 .md。
+  const screenplay = screenplayText(project);
+  if (screenplay) {
+    const no = ep.chapterIndex != null ? num(ep.chapterIndex, 0) : arr(project.episodes).findIndex((x) => x.id === ep.id) + 1;
+    const section = splitScreenplay(screenplay).sections.find((s) => s.no === no);
+    L.push('## 剧本');
+    if (section) {
+      L.push('### 第' + no + '集' + (section.title ? ' · ' + section.title : ''));
+      L.push(section.body);
+    } else {
+      L.push('（这一集还没有剧本分节；整本剧本 ' + String(screenplay.replace(/\s+/g, '').length) + ' 字，见「剧本」页。）');
+    }
+    L.push('');
+  }
   if (ep.script.scenes.length) {
     L.push('## 分场剧本');
     ep.script.scenes.forEach((s, i) => {

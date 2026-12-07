@@ -28,16 +28,18 @@ window.__ModuleLoader__.load({
       // ---------- 提示词设置（0.31） ----------
       prompts: '提示词设置',
       promptsTitle: '提示词设置',
+      promptsTabScreenplay: '整本剧本',
       promptsTabBrief: '立项',
       promptsTabBible: '设定资产',
-      promptsTabScript: '剧本',
+      promptsTabScript: '分场剧本',
       promptsTabShots: '分镜',
       promptsTabShotOptimize: '分镜优化',
       promptsTabAsset: '资产库',
       promptsTabStyle: '画风',
+      promptsDescScreenplay: '小说导入后的第一步：把整章小说改写成 Markdown 剧本（## 第N集 / ### 第N场）；立项、设定集、资产库读它，分场剧本按它拆场。',
       promptsDescBrief: '写立项时用：项目名 + 已知信息 → 一句话梗概 / 类型 / 受众 / 情绪 / 备注。',
       promptsDescBible: '写设定集时用：把剧本里的人、景、物、声音拆成可复用的设定条目。',
-      promptsDescScript: '写分场剧本时用：把一集写成「第N场 时间·地点」的分场文本。',
+      promptsDescScript: '写分场剧本时用：把一集整理成「第N场 时间·地点」的分场文本；剧本里已经有这一集时按剧本拆，不另写情节。',
       promptsDescShots: '拆分镜时用：一场 → 若干 4-10 秒的分镜段，每段一条 H3 参考提示词。',
       promptsDescShotOptimize: '分镜段「AI 优化」用：重写一条参考提示词，只改写法、不换戏、不改台词。',
       promptsDescAsset: '资产库「补提示词」用：先一段通用指令，再按资产类型分开的规则；场景卡补完后会固定建 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90° 垂直正俯上帝视角），「场景机位」这条只作为三张卡共用的补充规则。',
@@ -122,6 +124,7 @@ window.__ModuleLoader__.load({
       checkShotLength: '每段不超过 15 秒',
       assetKind: '资产类型',
       unsaved: '未保存',
+      stageScreenplay: '剧本',
       stageBrief: '立项',
       stageBible: '设定集',
       stageAssets: '资产库',
@@ -129,6 +132,7 @@ window.__ModuleLoader__.load({
       stageShots: '分镜段',
       stageClips: '生成片段',
       stageFinal: '成片交付',
+      descScreenplay: '整本剧本（Markdown）。小说导入后先按「提示词设置 → 整本剧本」生成，立项 / 设定集 / 资产库 / 分场剧本都从它来；可在这里直接改。',
       descBrief: '一句话、观众与交付规格。项目级：所有集共用。',
       descBible: '世界观、风格锚与人物/场景/道具/声音。项目级：所有集共用。',
       descAssets: '项目级资产库。可上传、生图、TTS、AI 补提示词，也可从其他项目连提示词和附件一起复制。',
@@ -136,6 +140,33 @@ window.__ModuleLoader__.load({
       descShots: '本集分镜段：时长、比例、分辨率、参考提示词（正文）、参考图（≤9 张）、参考音色（≤3 个）。',
       descClips: '本集真实生成的视频片段；一段视频可覆盖多个段。',
       descFinal: '本集合成、自检、交付。',
+      // ---------- 剧本（0.39） ----------
+      spTitle: '剧本',
+      spSub: '{chars} 字 · {eps} 集',
+      spSubFromNovel: '来自小说',
+      spSubManual: '手写 / 由分场剧本整理',
+      spEmpty: '还没有剧本。导入小说后会自动生成整本剧本，也可以在这里按提示词设置直接生成。',
+      spNoNovel: '还没有导入小说。可以先「小说导入」，或者先写分场剧本再点生成——会按已有分场整理成剧本。',
+      spGenerate: '生成整本剧本',
+      spRegen: '重新生成',
+      spRegenConfirm: '再点一次：覆盖整本剧本（含手改）',
+      spStarted: '已开始生成剧本',
+      spEdit: '编辑',
+      spPreview: '预览',
+      spCopy: '复制 Markdown',
+      spDownload: '下载 .md',
+      spRunning: '正在生成剧本：{msg}',
+      spNoModel: '生成剧本需要 DSH 默认模型：请先在 Harness 里选一个文本模型。',
+      spHint: '两级标题别删：「## 第N集」定集，「### 第N场」定场；分场剧本按这两级标题取段落。',
+      spSectionsCheck: '按集分节（## 第N集）',
+      spScenesCheck: '按场分段（### 第N场）',
+      spScopeAll: '全部集',
+      spScopeFirst: '仅第 1 集',
+      spScopeLabel: '范围',
+      briefScript: '剧本',
+      briefScriptEmpty: '剧本未生成',
+      briefScriptGo: '去写剧本',
+      novelScriptNote: '第一步会先按「提示词设置 → 整本剧本」把小说写成一份 Markdown 剧本；立项 / 设定集 / 资产库 / 分场剧本都从剧本走。',
       briefLogline: '一句话梗概',
       briefLoglinePh: '谁，在什么处境下，想要什么，被什么挡住，最后付出什么代价。',
       briefGenre: '类型 / 题材',
@@ -657,16 +688,18 @@ window.__ModuleLoader__.load({
       settings: 'API settings',
       prompts: 'Prompts',
       promptsTitle: 'Prompts',
+      promptsTabScreenplay: 'Screenplay',
       promptsTabBrief: 'Brief',
       promptsTabBible: 'Bible',
-      promptsTabScript: 'Script',
+      promptsTabScript: 'Scene script',
       promptsTabShots: 'Shots',
       promptsTabShotOptimize: 'Shot optimize',
       promptsTabAsset: 'Assets',
       promptsTabStyle: 'Style',
+      promptsDescScreenplay: 'First step after importing a novel: rewrite the chapter as a Markdown screenplay (## Episode N / ### Scene N); brief, bible and assets read it, and the scene script splits it into scenes.',
       promptsDescBrief: 'Used when writing the brief: project name + known facts → logline / genre / audience / tone / notes.',
       promptsDescBible: 'Used when writing the bible: split people, places, props and voices into reusable entries.',
-      promptsDescScript: 'Used when writing the script: turn one episode into scene blocks.',
+      promptsDescScript: 'Used when writing the scene script: turn one episode into scene blocks; when the screenplay already has that episode, split it instead of inventing new beats.',
       promptsDescShots: 'Used when breaking a scene into 4-10s shots, one H3 prompt per shot.',
       promptsDescShotOptimize: 'Used by the shot "AI optimize" button: rewrite one prompt, same story.',
       promptsDescAsset: 'Used by "fill prompt" in the asset library: one global instruction plus per-kind rules. A scene card always gets the three standard angle cards (eye-level / reverse looking-back / 90° top-down); "Scene angles" is only the shared extra rule appended to all three.',
@@ -746,6 +779,7 @@ window.__ModuleLoader__.load({
       segments: 'segments',
       seconds: 's',
       items: 'items',
+      stageScreenplay: 'Screenplay',
       stageBrief: 'Brief',
       stageBible: 'Bible',
       stageAssets: 'Assets',
@@ -760,6 +794,33 @@ window.__ModuleLoader__.load({
       descShots: 'Episode segments: duration, aspect, resolution, reference prompt, reference images (max 9) and voice references (max 3). ',
       descClips: 'Real clips for this episode; one clip may cover several segments.',
       descFinal: 'Conform, self-check and deliver this episode.',
+      descScreenplay: 'Whole-novel screenplay in Markdown. Generated right after a novel import from Prompts → Screenplay; brief, bible, assets and the scene script all come from it. Editable here.',
+      spTitle: 'Screenplay',
+      spSub: '{chars} chars · {eps} episodes',
+      spSubFromNovel: 'from the novel',
+      spSubManual: 'hand-written / assembled from scenes',
+      spEmpty: 'No screenplay yet. A novel import generates it automatically, or generate it here with the prompt template.',
+      spNoNovel: 'No novel imported. Import a novel, or write scene scripts first and generate — the scenes are assembled into a screenplay.',
+      spGenerate: 'Generate screenplay',
+      spRegen: 'Regenerate',
+      spRegenConfirm: 'Click again: overwrite the whole screenplay (manual edits included)',
+      spStarted: 'Screenplay generation started',
+      spEdit: 'Edit',
+      spPreview: 'Preview',
+      spCopy: 'Copy Markdown',
+      spDownload: 'Download .md',
+      spRunning: 'Generating screenplay: {msg}',
+      spNoModel: 'Generating the screenplay needs a DSH default model; pick a text model in Harness first.',
+      spHint: 'Keep the two heading levels: "## Episode N" marks the episode, "### Scene N" marks the scene; the scene script slices them.',
+      spSectionsCheck: 'episode sections (## Episode N)',
+      spScenesCheck: 'scene blocks (### Scene N)',
+      spScopeAll: 'Every episode',
+      spScopeFirst: 'First episode only',
+      spScopeLabel: 'Scope',
+      briefScript: 'Screenplay',
+      briefScriptEmpty: 'no screenplay yet',
+      briefScriptGo: 'Write the screenplay',
+      novelScriptNote: 'Step one rewrites the novel as a Markdown screenplay from Prompts → Screenplay; brief, bible, assets and the scene script all follow it.',
       briefLogline: 'Logline',
       briefLoglinePh: 'Who, in what situation, wants what, blocked by what, and what it costs.',
       briefGenre: 'Genre',
@@ -2576,6 +2637,49 @@ const CSS_DSH = `
 @media (max-width: 520px){
   .sdp-autofill-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
 }
+
+/* ---------- 剧本（0.39）：整本 Markdown 的编辑 / 预览 ---------- */
+.sdp-spmode{
+  display:inline-flex; align-items:center; padding:2px;
+  border:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+  border-radius:8px; background:var(--dsw-alias-bg-module-platform, #f5f6f7);
+}
+.sdp-spmode-btn{
+  border:0; background:transparent; padding:3px 10px; border-radius:6px;
+  font:inherit; font-size:12px; line-height:18px; cursor:pointer;
+  color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-spmode-btn.is-on{
+  background:var(--dsw-alias-bg-base, #fff); color:var(--dsw-alias-label-primary, #0f1115);
+  font-weight:500; box-shadow:0 1px 2px rgba(0,0,0,.06);
+}
+.sdp-sp-scope{width:104px;}
+.sdp-md-src{
+  min-height:560px; tab-size:2;
+  font-family:var(--dsw-alias-font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size:12.5px; line-height:1.8;
+}
+.sdp-md{max-width:820px; padding:2px 2px 10px; font-size:14px; line-height:1.9; color:var(--dsw-alias-label-primary, #0f1115);}
+.sdp-md h2{font-family:var(--sdp-sans); font-size:22px; line-height:30px; margin:6px 0 12px;}
+.sdp-md h3{
+  font-family:var(--sdp-sans); font-size:17px; line-height:25px;
+  margin:24px 0 8px; padding-top:10px; border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.1));
+}
+.sdp-md h4{font-size:14.5px; line-height:22px; font-weight:600; margin:16px 0 6px;}
+.sdp-md h5{font-size:13px; line-height:20px; font-weight:500; margin:12px 0 4px; color:var(--dsw-alias-label-secondary, #43454a);}
+.sdp-md p{margin:0 0 10px;}
+.sdp-md blockquote{
+  margin:0 0 10px; padding:2px 0 2px 12px;
+  border-left:2px solid var(--dsw-alias-border-l3, rgba(0,0,0,.16));
+  color:var(--dsw-alias-label-secondary, #43454a);
+}
+.sdp-md ul{margin:0 0 10px; padding-left:20px;}
+.sdp-md li{margin:2px 0;}
+.sdp-md hr{border:0; border-top:.5px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12)); margin:18px 0;}
+@media (max-width: 520px){
+  .sdp-sp-scope{width:92px;}
+  .sdp-md-src{min-height:420px;}
+}
 `;
 
     // ============================================================
@@ -2716,15 +2820,17 @@ const CSS_DSH = `
     // 项目模型派生（与宿主同口径）
     // ============================================================
     const PROJECT_STAGES = [
-      { id: 'brief', n: 1, title: 'stageBrief', desc: 'descBrief', level: 'project' },
-      { id: 'bible', n: 2, title: 'stageBible', desc: 'descBible', level: 'project' },
-      { id: 'assets', n: 3, title: 'stageAssets', desc: 'descAssets', level: 'project' },
+      // 0.39：剧本排第一——小说导入后先生成整本剧本，后面三个阶段都从剧本走。
+      { id: 'screenplay', n: 1, title: 'stageScreenplay', desc: 'descScreenplay', level: 'project' },
+      { id: 'brief', n: 2, title: 'stageBrief', desc: 'descBrief', level: 'project' },
+      { id: 'bible', n: 3, title: 'stageBible', desc: 'descBible', level: 'project' },
+      { id: 'assets', n: 4, title: 'stageAssets', desc: 'descAssets', level: 'project' },
     ];
     // 0.14：去掉「生成片段」阶段；分镜视频直接在「分镜段」生成，成片直接由分镜段合成。
     const EPISODE_STAGES = [
-      { id: 'script', n: 4, title: 'stageScript', desc: 'descScript', level: 'episode' },
-      { id: 'shots', n: 5, title: 'stageShots', desc: 'descShots', level: 'episode' },
-      { id: 'final', n: 6, title: 'stageFinal', desc: 'descFinal', level: 'episode' },
+      { id: 'script', n: 5, title: 'stageScript', desc: 'descScript', level: 'episode' },
+      { id: 'shots', n: 6, title: 'stageShots', desc: 'descShots', level: 'episode' },
+      { id: 'final', n: 7, title: 'stageFinal', desc: 'descFinal', level: 'episode' },
     ];
     const STAGES = PROJECT_STAGES.concat(EPISODE_STAGES);
     const STAGE_IDS = STAGES.map((s) => s.id);
@@ -2918,7 +3024,14 @@ const CSS_DSH = `
       const checks = [];
       const add = (ok, label) => checks.push({ ok: !!ok, label });
       const e = ep || currentEpisode();
-      if (stage === 'brief') {
+      if (stage === 'screenplay') {
+        const text = str(project.screenplay && project.screenplay.text).trim();
+        const sections = text.match(/^##\s*第\s*\d+\s*集/mg) || [];
+        const scenes = text.match(/^###\s+\S/mg) || [];
+        add(text.replace(/\s+/g, '').length >= 30, T('spTitle'));
+        add(sections.length >= 1, T('spSectionsCheck'));
+        add(scenes.length >= 1, T('spScenesCheck'));
+      } else if (stage === 'brief') {
         add(str(project.brief.logline).trim(), T('briefLogline'));
         add(str(project.brief.genre).trim() || str(project.brief.tone).trim(), T('briefGenre') + ' / ' + T('briefTone'));
         add(num(project.brief.targetDuration, 0) > 0, T('briefTarget'));
@@ -2953,6 +3066,11 @@ const CSS_DSH = `
       return { checks, ok: checks.length > 0 && checks.every((c) => c.ok) };
     }
     function stageBadge(project, stage, ep) {
+      if (stage === 'screenplay') {
+        const chars = str(project.screenplay && project.screenplay.text).replace(/\s+/g, '').length;
+        if (!chars) return '—';
+        return chars >= 1000 ? (Math.round(chars / 100) / 10) + 'k' : String(chars);
+      }
       if (stage === 'brief') return [project.brief.logline, project.brief.genre, project.brief.audience, project.brief.tone].filter((x) => str(x).trim()).length + '/4';
       if (stage === 'bible') return project.bible.characters.length + ' / ' + project.bible.scenes.length;
       if (stage === 'assets') {
@@ -3303,6 +3421,31 @@ const CSS_DSH = `
           { id: aVoice, kind: 'voice', name: '林小满', refId: vcLin, prompt: '女性，28 岁，中低音，气声偏多，语速偏慢，尾音收住。试听：妈？', negative: '', status: 'accepted', origin: 'manual', imageFile: '', imageMime: '', audioFile: '', audioMime: '', voice: 'alloy', ttsText: '妈？', source: null, createdAt: Date.now(), updatedAt: Date.now() },
         ],
         novel: null,
+        screenplay: {
+          title: '门缝里的字条',
+          text: [
+            '# 《门缝里的字条》剧本',
+            '',
+            '## 第1集 · 门缝',
+            '',
+            '### 第1场 夜 / 内 · 出租屋玄关',
+            '',
+            '林小满加班回来，摸黑换鞋。脚背碰到一张对折的字条。',
+            '',
+            '林小满（压着嗓子，气声发紧）：妈？',
+            '',
+            '### 第2场 夜 / 内 · 楼道',
+            '',
+            '她拿着字条冲出门，楼道只有一盏忽明忽暗的灯。',
+            '',
+            '### 第3场 晨 / 内 · 出租屋',
+            '',
+            '天亮。她把字条压在母亲的照片旁边。门缝下又滑进来一张纸。',
+          ].join('\n'),
+          source: 'novel',
+          updatedAt: Date.now(),
+          generatedAt: Date.now(),
+        },
         episodes: [{
           id: epId, title: '第1集 门缝', chapterIndex: null, stage: 'shots',
           script: {
@@ -4026,6 +4169,138 @@ const CSS_DSH = `
     }
 
     // ============================================================
+    // 项目级：剧本（整本 Markdown，0.39）
+    // ============================================================
+    /** 行内加粗 **x** → <strong>；其余原样输出（不解析 HTML，避免把用户内容当标签）。 */
+    function renderInline(text) {
+      return str(text).split(/(\*\*[^*]+\*\*)/g).map((part, i) => (
+        part.length > 4 && part.slice(0, 2) === '**' && part.slice(-2) === '**'
+          ? h('strong', { key: i }, part.slice(2, -2))
+          : part
+      ));
+    }
+    /**
+     * 极简 Markdown 预览：标题 / 段落 / 列表 / 引用 / 分隔线 / 加粗。
+     * 只服务「剧本」页的预览，不做完整 Markdown（不解析表格、代码块、链接）。
+     */
+    function renderMarkdown(text) {
+      const out = [];
+      let para = [];
+      let list = null;
+      let quote = [];
+      let k = 0;
+      const flush = () => {
+        if (para.length) { out.push(h('p', { key: 'p' + (k++) }, renderInline(para.join(' ')))); para = []; }
+        if (list) {
+          out.push(h('ul', { key: 'u' + (k++) }, list.map((x, i) => h('li', { key: i }, renderInline(x)))));
+          list = null;
+        }
+        if (quote.length) { out.push(h('blockquote', { key: 'q' + (k++) }, renderInline(quote.join(' ')))); quote = []; }
+      };
+      str(text).split(/\r?\n/).forEach((line) => {
+        const t = line.trim();
+        if (!t) { flush(); return; }
+        const head = t.match(/^(#{1,4})\s+(.*)$/);
+        if (head) {
+          flush();
+          const level = Math.min(4, head[1].length + 1);
+          out.push(h('h' + level, { key: 'h' + (k++) }, renderInline(head[2])));
+          return;
+        }
+        if (/^(-{3,}|\*{3,})$/.test(t)) { flush(); out.push(h('hr', { key: 'hr' + (k++) })); return; }
+        const li = t.match(/^[-*·]\s+(.*)$/);
+        if (li) {
+          if (para.length) flush();
+          if (!list) list = [];
+          list.push(li[1]);
+          return;
+        }
+        if (t.charAt(0) === '>') {
+          if (para.length || list) flush();
+          quote.push(t.slice(1).trim());
+          return;
+        }
+        if (list || quote.length) flush();
+        para.push(t);
+      });
+      flush();
+      return out;
+    }
+
+    function ScreenplayStage(props) {
+      const { project } = props;
+      const doc = str(project.screenplay && project.screenplay.text);
+      const chars = doc.replace(/\s+/g, '').length;
+      const job = arr(S.jobs).find((j) => j.kind === 'autofill' && j.status === 'running'
+        && j.projectId === project.id);
+      const mode = S.spMode === 'preview' ? 'preview' : 'edit';
+      const scope = S.spScope === 'first' ? 'first' : 'all';
+      const setMode = (v) => { S.spMode = v; emit(); };
+      const setScope = (v) => { S.spScope = v; emit(); };
+      const setText = (v) => mutate((p) => {
+        p.screenplay = Object.assign({}, p.screenplay, {
+          text: v,
+          updatedAt: Date.now(),
+          source: str(p.screenplay && p.screenplay.source) || 'manual',
+        });
+      });
+      const generate = async () => {
+        try {
+          await runJob('autoFill', { projectId: project.id, stages: ['screenplay'], scope });
+          toast(T('spStarted'));
+        } catch (e) { toast(String((e && e.message) || e)); }
+      };
+      const sub = doc
+        ? TF('spSub', { chars, eps: arr(project.episodes).length })
+          + ' · ' + T(str(project.screenplay.source) === 'novel' ? 'spSubFromNovel' : 'spSubManual')
+        : T('descScreenplay');
+      return h('div', null,
+        job ? h('div', { className: 'sdp-warnbox' }, TF('spRunning', { msg: job.message || '' })) : null,
+        h(Card, {
+          title: T('stageScreenplay'),
+          sub,
+          actions: h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
+            h('div', { className: 'sdp-spmode' },
+              h('button', {
+                type: 'button', className: 'sdp-spmode-btn' + (mode === 'edit' ? ' is-on' : ''),
+                onClick: () => setMode('edit'),
+              }, T('spEdit')),
+              h('button', {
+                type: 'button', className: 'sdp-spmode-btn' + (mode === 'preview' ? ' is-on' : ''),
+                onClick: () => setMode('preview'),
+              }, T('spPreview')),
+            ),
+            doc ? h(Btn, { tiny: true, onClick: () => copyText(doc) }, T('spCopy')) : null,
+            doc ? h(Btn, {
+              tiny: true,
+              onClick: () => downloadText(sanitizeFilename(project.name + '-剧本') + '.md', doc),
+            }, T('spDownload')) : null,
+            h(Select, {
+              label: T('spScopeLabel'), className: 'sdp-sp-scope', value: scope, onChange: setScope,
+              options: [{ value: 'all', label: T('spScopeAll') }, { value: 'first', label: T('spScopeFirst') }],
+            }),
+            doc
+              ? h(ArmBtn, {
+                tiny: true, disabled: !!job, onClick: generate,
+                confirm: T('spRegenConfirm'), confirmShort: '✓ ' + T('spRegen'),
+              }, T('spRegen'))
+              : h(Btn, { tiny: true, variant: 'primary', disabled: !!job, onClick: generate }, T('spGenerate')),
+          ),
+        },
+          doc
+            ? (mode === 'preview'
+              ? h('div', { className: 'sdp-md' }, renderMarkdown(doc))
+              : h(TextArea, { value: doc, rows: 26, className: 'sdp-md-src', onChange: setText }))
+            : h(Empty, {
+              title: T('spGenerate'),
+              hint: arr(project.novel && project.novel.chapters).length ? T('spEmpty') : T('spNoNovel'),
+            }),
+          h('div', { className: 'sdp-hint', style: { marginTop: '8px' } }, T('spHint')),
+        ),
+      );
+    }
+
+    // ============================================================
     // 项目级：立项
     // ============================================================
     function BriefStage(props) {
@@ -4046,8 +4321,17 @@ const CSS_DSH = `
         setStyle(preset ? preset.prompt : '');
         if (preset) toast(TF('briefStyleApplied', { name: preset.name }));
       };
+      // 0.39：立项页给「剧本」一个入口——剧本是后面所有阶段的来源，写在立项卡头上最顺手。
+      const spChars = str(p.screenplay && p.screenplay.text).replace(/\s+/g, '').length;
       return h('div', null,
-        h(Card, { title: T('stageBrief'), sub: T('descBrief') },
+        h(Card, {
+          title: T('stageBrief'),
+          sub: T('descBrief'),
+          actions: h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+            h('span', { className: 'sdp-hint', style: { margin: 0 } }, spChars ? spChars + ' 字' : T('briefScriptEmpty')),
+            h(Btn, { tiny: true, onClick: () => nav('screenplay') }, T('briefScript')),
+          ),
+        },
           h(Field, { label: T('projectName') },
             h(TextInput, { value: p.name, serif: true, onChange: (v) => mutate((proj) => { proj.name = v; }) }),
           ),
@@ -5951,6 +6235,7 @@ const CSS_DSH = `
     // 留空 = 宿主 prompts.js 里的内置默认，所以 settings.json 只存真改过的那几条。
     // ============================================================
     const PROMPT_TABS = [
+      { id: 'screenplay', label: 'promptsTabScreenplay', desc: 'promptsDescScreenplay', where: 'promptsWherePlugin' },
       { id: 'brief', label: 'promptsTabBrief', desc: 'promptsDescBrief', where: 'promptsWhereAgent' },
       { id: 'bible', label: 'promptsTabBible', desc: 'promptsDescBible', where: 'promptsWhereAgent' },
       { id: 'script', label: 'promptsTabScript', desc: 'promptsDescScript', where: 'promptsWhereAgent' },
@@ -6188,6 +6473,7 @@ const CSS_DSH = `
 
     // 导入后的自动完善阶段：顺序与宿主 autofill.js 一致，标签沿用左侧阶段栏的叫法。
     const NOVEL_AUTOFILL_STAGES = [
+      { id: 'screenplay', label: 'stageScreenplay' },
       { id: 'brief', label: 'stageBrief' },
       { id: 'bible', label: 'stageBible' },
       { id: 'assets', label: 'stageAssets' },
@@ -6248,7 +6534,9 @@ const CSS_DSH = `
           const target = imported.project && imported.project.episodes.find((e) => e.chapterIndex === 1);
           if (target) {
             S.episodeId = target.id;
-            S.stage = auto && picked.includes('brief') ? 'brief' : 'script';
+            // 0.39：默认落在「剧本」页——导入后第一步就是生成整本剧本，用户能看着它长出来。
+            S.stage = auto && picked.includes('screenplay') ? 'screenplay'
+              : (auto && picked.includes('brief') ? 'brief' : 'script');
           }
           toast(imported.job
             ? T('novelStarted')
@@ -6324,6 +6612,7 @@ const CSS_DSH = `
               }),
               T(it.label),
             ))),
+            h('div', { className: 'sdp-hint' }, T('novelScriptNote')),
             h('div', { className: 'sdp-autofill-scope' },
               h('span', null, T('novelAutoFillScope')),
               h(Select, {
@@ -6608,6 +6897,7 @@ const CSS_DSH = `
       const project = S.project;
       const ep = currentEpisode();
       const content = {
+        screenplay: () => h(ScreenplayStage, { project }),
         brief: () => h(BriefStage, { project }),
         bible: () => h(BibleStage, { project }),
         assets: () => h(AssetsStage, { project }),
@@ -6785,7 +7075,7 @@ const CSS_DSH = `
         } catch { /* 旧 runner 没有右栏页签槽位 */ }
         if (typeof window !== 'undefined' && window.__SDP_TEST__) {
           window.__SDP_TEST_API__ = {
-            Page, PanelRoot, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
+            Page, PanelRoot, ScreenplayStage, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
             StageHead, Rail, checkStage, demoProject, currentEpisode, S, replaceProject, emit,
             episodePlan, speechText, refreshJobs, assetBatchPlan, shotPromptText,
             assetCodeMap, topAssets, libraryAssets, cardVariants, addVariantCard, isVariantAsset,

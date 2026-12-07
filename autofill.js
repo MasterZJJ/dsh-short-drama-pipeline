@@ -1,6 +1,6 @@
 /**
- * 一键自动完善（0.32）：导入小说后，用 DSH 文本模型 + 提示词设置里的六组模板，
- * 按「立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善」把整个项目跑一遍。
+ * 一键自动完善（0.32）：导入小说后，用 DSH 文本模型 + 提示词设置里的七组模板，
+ * 按「剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善」把整个项目跑一遍。
  *
  * 设计口径：
  *   - 只走提示词设置（prompts.js）里的模板，插件不另写一套创作规则；
@@ -16,12 +16,21 @@ import {
   promptFor, renderTemplate, buildAssetPrompt, customPrompt, anchorSceneCamera,
   SCENE_ANGLE_SPECS, buildSceneAnglePrompt,
 } from './prompts.js';
+import {
+  screenplayText, screenplaySection, parseScreenplayScenes, scenesToMarkdown,
+  mergeScreenplay, coerceScenes,
+} from './screenplay.js';
 import { extractJson } from './h3.js';
 
-/** 阶段顺序 = 依赖顺序：立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善。 */
-export const AUTOFILL_STAGES = ['brief', 'bible', 'assets', 'script', 'shots', 'shotOptimize'];
+/**
+ * 阶段顺序 = 依赖顺序：剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善。
+ * 0.39 起「剧本」排第一：小说导入后先把整本小说写成一份 Markdown 剧本，
+ * 立项 / 设定集 / 资产库读它，分场剧本按集把它拆回结构化的场。
+ */
+export const AUTOFILL_STAGES = ['screenplay', 'brief', 'bible', 'assets', 'script', 'shots', 'shotOptimize'];
 
 export const AUTOFILL_STAGE_LABEL = {
+  screenplay: '剧本',
   brief: '立项',
   bible: '设定集',
   assets: '资产库',
@@ -32,7 +41,7 @@ export const AUTOFILL_STAGE_LABEL = {
 
 /** 每个阶段在总进度里的大致权重；只跑其中几步时会按所选阶段重新归一。 */
 const STAGE_WEIGHT = {
-  brief: 0.06, bible: 0.12, assets: 0.18, script: 0.22, shots: 0.32, shotOptimize: 0.10,
+  screenplay: 0.10, brief: 0.05, bible: 0.10, assets: 0.16, script: 0.19, shots: 0.30, shotOptimize: 0.10,
 };
 
 const KIND_LABEL = {
@@ -267,8 +276,26 @@ function voicesBrief(project) {
   return names.length ? '（资产库还没有音色卡）' + names.join('；') : '（暂无）';
 }
 
-/** 小说节选：立项 / 设定集读原文，最多 MAX_STORY 字。 */
+/** 这一集的集号（剧本按集号分段）：优先章节号，否则在项目里的顺序。 */
+function episodeNo(project, ep) {
+  const idx = arr(project.episodes).findIndex((x) => x.id === ep.id);
+  const n = ep.chapterIndex != null ? num(ep.chapterIndex, 0) : (idx >= 0 ? idx + 1 : 0);
+  return n > 0 ? n : (idx >= 0 ? idx + 1 : 1);
+}
+
+/** 整本剧本太长时取开头 + 结尾，别让立项 / 设定集只看见前几集。 */
+function spreadClip(text, max) {
+  const s = str(text);
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.62);
+  const tail = Math.max(0, max - head - 2);
+  return s.slice(0, head) + '\n…\n' + s.slice(s.length - tail);
+}
+
+/** 立项 / 设定集的材料：有剧本读剧本（整本小说的改编稿），没有剧本才回小说原文。 */
 function storySource(project) {
+  const doc = screenplayText(project);
+  if (doc) return spreadClip(doc, MAX_STORY);
   const chapters = arr(project.novel && project.novel.chapters);
   if (chapters.length) {
     let out = '';
@@ -292,8 +319,17 @@ function storySource(project) {
   return clip(scenes.join('\n\n'), MAX_STORY);
 }
 
-/** 这一集的原文：优先对应章节，其次已有分场正文。 */
+/** 这一集的原文：优先剧本里这一集的分节，其次对应章节，最后已有分场正文。 */
 function episodeSource(project, ep) {
+  const section = screenplaySection(screenplayText(project), episodeNo(project, ep));
+  if (section && str(section.body).trim()) {
+    return {
+      title: str(section.title) || ep.title,
+      text: str(section.body),
+      chapter: null,
+      section,
+    };
+  }
   const chapters = arr(project.novel && project.novel.chapters);
   if (ep.chapterIndex != null) {
     const chapter = chapters.find((c) => num(c.index) === num(ep.chapterIndex));
@@ -374,6 +410,85 @@ async function askText(askModel, { system, prompt, maxTokens = 2400, temperature
 /* ------------------------------------------------------------------ */
 /* 各阶段                                                              */
 /* ------------------------------------------------------------------ */
+
+/**
+ * 剧本（0.39）：把整本小说改写成一份 Markdown 剧本，按集分段：
+ *   ## 第N集 · 章节标题
+ *   ### 第1场 时间·地点
+ * 模型只写一集的场段，集标题与合并由插件负责，保证集号稳定、单集重生成不吃掉别的集。
+ * 没有小说原文、或原文只是一句话占位（<80 字）而分场已经写得像样的集，
+ * 直接把已有分场整理成剧本，不调模型。
+ */
+async function stageScreenplay(store, { projectId, settings, askModel, episodeId, scope, onProgress }) {
+  const project = await store.readProject(projectId);
+  if (!project) throw new Error('项目不存在');
+  const chapters = arr(project.novel && project.novel.chapters);
+  const episodes = targetEpisodes(project, { episodeId, scope });
+  if (!episodes.length) throw new Error('没有可写的集；先导入小说或新建一集');
+  const targetSeconds = Math.max(10, num(project.brief.targetDuration, 60) || 60);
+  const sections = [];
+  const done = [];
+  const skipped = [];
+  for (let i = 0; i < episodes.length; i += 1) {
+    const ep = episodes[i];
+    const no = episodeNo(project, ep);
+    const chapter = ep.chapterIndex != null
+      ? chapters.find((c) => num(c.index, 0) === num(ep.chapterIndex, 0))
+      : null;
+    const chapterText = str(chapter && chapter.text).trim();
+    // 已有分场：原文是「一句话占位」（几十字）而分场已经写得像样时，直接从分场整理，
+    // 别让模型拿一句话硬编一整集；原文够长才走「小说 → 剧本」。
+    const existing = arr(ep.script && ep.script.scenes)
+      .map((s) => ({ heading: str(s.heading), body: str(s.body) }))
+      .filter((s) => s.heading || s.body);
+    // 80 字以下当作「一句话占位」：真实小说的章动辄上千字，这个门槛只用来兜住占位原文。
+    const enoughSource = chapterText.replace(/\s+/g, '').length >= 80;
+    let scenes = [];
+    let title = str(chapter && chapter.title) || str(ep.title);
+    if (chapterText && (enoughSource || !existing.length)) {
+      const vars = {
+        projectName: project.name,
+        episodeNo: no,
+        episodeTitle: ep.title,
+        chapterTitle: title,
+        chapterText: clip(chapterText, MAX_SOURCE),
+        aspect: project.brief.aspect,
+        targetDuration: targetSeconds,
+      };
+      const system = renderTemplate(promptFor(settings, 'screenplay'), vars);
+      const text = await askText(askModel, {
+        system,
+        prompt: '请把「' + title + '」这一章改写成第 ' + no + ' 集的剧本，只输出 `### 第N场 …` 的场段正文。',
+        maxTokens: 16000,
+        temperature: 0.6,
+      });
+      scenes = coerceScenes(text);
+      if (!scenes.length) { skipped.push(ep.title + '（模型没有返回场）'); continue; }
+    } else {
+      scenes = existing;
+      if (!scenes.length) { skipped.push(ep.title + '（没有原文，也没有分场）'); continue; }
+      title = str(ep.title) || title;
+    }
+    sections.push({ no, title, body: scenesToMarkdown(scenes) });
+    done.push(ep.title);
+    onProgress((i + 1) / episodes.length);
+  }
+  if (!sections.length) throw new Error('没有生成任何一集剧本：' + skipped.join('、'));
+  let chars = 0;
+  await store.mutateProject(projectId, (p) => {
+    const merged = mergeScreenplay(screenplayText(p), sections, p.name);
+    p.screenplay = Object.assign({}, p.screenplay, {
+      title: p.name,
+      text: merged,
+      source: chapters.length ? 'novel' : 'manual',
+      generatedAt: now(),
+      updatedAt: now(),
+    });
+    chars = merged.replace(/\s+/g, '').length;
+  });
+  return '写了 ' + done.length + ' 集 · ' + chars + ' 字'
+    + (skipped.length ? '；跳过 ' + skipped.length + ' 集（' + skipped.join('；') + '）' : '');
+}
 
 async function stageBrief(store, { projectId, settings, askModel, onProgress }) {
   const project = await store.readProject(projectId);
@@ -549,8 +664,37 @@ async function stageScript(store, { projectId, settings, askModel, episodeId, sc
   if (!episodes.length) throw new Error('没有可写的集；先导入小说或新建一集');
   const done = [];
   const skipped = [];
+  const synced = [];
+  const screenplay = screenplayText(project);
   for (let i = 0; i < episodes.length; i += 1) {
     const ep = episodes[i];
+    // 剧本里已经有这一集（## 第N集 → ### 第N场）：直接拆成结构化的场，
+    // 不再让模型重写一遍——用户改了剧本，分场剧本就跟着变，两边不会各说各话。
+    const fromDoc = screenplay
+      ? parseScreenplayScenes((screenplaySection(screenplay, episodeNo(project, ep)) || {}).body || '')
+      : [];
+    if (fromDoc.length) {
+      const same = arr(ep.script && ep.script.scenes).length === fromDoc.length
+        && arr(ep.script.scenes).every((s, idx) => str(s.heading) === fromDoc[idx].heading
+          && str(s.body) === fromDoc[idx].body);
+      if (!same) {
+        await store.mutateProject(projectId, (p) => {
+          const e = findEpisode(p, ep.id);
+          if (!e) return;
+          e.script.scenes = fromDoc.map((s, idx) => ({
+            id: uid('sc'),
+            heading: str(s.heading).trim() || ('第' + (idx + 1) + '场'),
+            body: str(s.body),
+            no: idx + 1,
+          }));
+          // 分场换了，旧分镜的 sceneId 不再指向任何一场：清空，避免分镜页按场筛选时错位。
+          arr(e.shots).forEach((s) => { s.sceneId = ''; });
+        });
+      }
+      synced.push(ep.title);
+      onProgress((i + 1) / episodes.length);
+      continue;
+    }
     const source = episodeSource(project, ep);
     if (!source.text) { skipped.push(ep.title + '（没有原文）'); continue; }
     const vars = {
@@ -588,8 +732,11 @@ async function stageScript(store, { projectId, settings, askModel, episodeId, sc
     done.push(ep.title);
     onProgress((i + 1) / episodes.length);
   }
-  if (!done.length) throw new Error('没有写成任何一集：' + skipped.join('、'));
-  return '写了 ' + done.length + ' 集' + (skipped.length ? '，跳过 ' + skipped.length + ' 集' : '');
+  if (!done.length && !synced.length) throw new Error('没有写成任何一集：' + skipped.join('、'));
+  const parts = [];
+  if (synced.length) parts.push('按剧本同步 ' + synced.length + ' 集');
+  if (done.length) parts.push('模型写了 ' + done.length + ' 集');
+  return parts.join('；') + (skipped.length ? '，跳过 ' + skipped.length + ' 集' : '');
 }
 
 function resolveRefToken(project, codes, token) {
@@ -764,6 +911,7 @@ async function stageShotOptimize(store, { projectId, settings, askModel, episode
 }
 
 const RUNNERS = {
+  screenplay: stageScreenplay,
   brief: stageBrief,
   bible: stageBible,
   assets: stageAssets,

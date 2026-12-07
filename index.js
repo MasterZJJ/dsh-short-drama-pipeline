@@ -27,11 +27,14 @@ import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson } from './h3.js';
 import {
   runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
 } from './autofill.js';
+import {
+  screenplayText, screenplayChars, splitScreenplay,
+} from './screenplay.js';
 
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.38.0';
+const VERSION = '0.39.0';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -1149,9 +1152,18 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
 function projectText(project) {
   const L = [];
   L.push('《' + project.name + '》 id=' + project.id + ' rev=' + project.rev);
+  const screenplay = screenplayText(project);
+  L.push('剧本（整本 Markdown）：' + (screenplay
+    ? screenplayChars(project) + ' 字 · ' + splitScreenplay(screenplay).sections.length + ' 集'
+    : '未生成'));
   L.push('一句话：' + (project.brief.logline || '（未填）'));
   L.push('类型 / 观众 / 情绪：' + [project.brief.genre, project.brief.audience, project.brief.tone].map((x) => x || '—').join(' / '));
   L.push('画幅 / 目标时长：' + project.brief.aspect + ' / ' + project.brief.targetDuration + ' 秒');
+  if (screenplay) {
+    const preview = screenplay.length > 2400 ? screenplay.slice(0, 1200) + '\n…（中间省略）…\n' + screenplay.slice(-1000) : screenplay;
+    L.push('剧本正文（节选；整本用 sdp_get_screenplay 或 sdp_export）：');
+    L.push(preview);
+  }
   L.push('世界观：' + truncate(project.bible.worldview, 400));
   L.push('画风 / 风格锚：' + (project.bible.styleAnchor || '—'));
   L.push('角色（' + project.bible.characters.length + '）：');
@@ -1330,9 +1342,10 @@ function episodeText(project, ep) {
 function statusText(project, episodeId) {
   const L = [];
   L.push('《' + project.name + '》');
-  ['brief', 'bible', 'assets'].forEach((stage) => {
+  const PROJECT_LABEL = { screenplay: '剧本', brief: '立项', bible: '设定集', assets: '资产库' };
+  ['screenplay', 'brief', 'bible', 'assets'].forEach((stage) => {
     const c = checkStage(project, stage);
-    L.push((c.ok ? '✅' : '⬜') + ' 项目·' + stage + ' ' + c.checks.filter((x) => x.ok).length + '/' + c.checks.length
+    L.push((c.ok ? '✅' : '⬜') + ' 项目·' + (PROJECT_LABEL[stage] || stage) + ' ' + c.checks.filter((x) => x.ok).length + '/' + c.checks.length
       + (c.ok ? '' : '：缺 ' + c.checks.filter((x) => !x.ok).map((x) => x.label).join('、')));
   });
   const eps = episodeId ? [currentEpisode(project, episodeId)] : project.episodes;
@@ -2005,7 +2018,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_get_project',
-      description: '读一个项目的项目级内容（立项 / 设定集 / 资产库 / 集清单 / 小说章节）。写之前先读，拿到条目 id。',
+      description: '读一个项目的项目级内容（剧本 / 立项 / 设定集 / 资产库 / 集清单 / 小说章节）。写之前先读，拿到条目 id。整本剧本较长时正文只给节选，要全文用 sdp_get_screenplay。',
       parameters: { type: 'object', properties: { projectId: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
       output: out({ projectId: { type: 'string' }, rev: { type: 'integer' } }),
       timeoutMs: 30000,
@@ -2036,13 +2049,52 @@ export function apply(ctx) {
       },
     },
     {
+      name: 'sdp_get_screenplay',
+      description: '读整本剧本（Markdown）。传 episodeId 只读那一集的分节（## 第N集），不传读全文。剧本是 0.39 新增的项目级内容：小说导入后按「提示词设置 → 整本剧本」生成，立项 / 设定集 / 资产库 / 分场剧本都从它来。',
+      parameters: {
+        type: 'object', properties: { projectId: { type: 'string' }, episodeId: { type: 'string' } },
+        required: ['projectId'], additionalProperties: false,
+      },
+      output: out({ chars: { type: 'integer' } }),
+      timeoutMs: 30000,
+      async execute(args) {
+        try {
+          const p = await store.readProject(str(args && args.projectId));
+          if (!p) throw new Error('项目不存在');
+          const text = screenplayText(p);
+          if (!text) throw new Error('这个项目还没有剧本：先 sdp_autofill stages=["screenplay"]，或在「剧本」页点生成');
+          const episodeId = str(args && args.episodeId);
+          if (episodeId) {
+            const ep = currentEpisode(p, episodeId);
+            const idx = arr(p.episodes).findIndex((x) => x.id === ep.id);
+            const no = ep.chapterIndex != null ? num(ep.chapterIndex, 0) : idx + 1;
+            const section = splitScreenplay(text).sections.find((s) => s.no === no);
+            if (!section) throw new Error('剧本里没有第 ' + no + ' 集的分节');
+            return {
+              ok: true, chars: section.body.replace(/\s+/g, '').length,
+              text: '## 第' + no + '集' + (section.title ? ' · ' + section.title : '') + '\n\n' + section.body,
+            };
+          }
+          return { ok: true, chars: screenplayChars(p), text };
+        } catch (e) { return FAIL(e); }
+      },
+    },
+    {
       name: 'sdp_update_project',
-      description: '更新项目级内容（立项 / 设定集）。设定集数组按 id 或同名更新，不传的条目保留；新增条目不写 id。要删条目用 removeBible 传 id。注意「画风」就是设定集的视觉总锚 bible.styleAnchor，只有这一个字段，没有独立的 brief 画风。',
+      description: '更新项目级内容（剧本 / 立项 / 设定集）。设定集数组按 id 或同名更新，不传的条目保留；新增条目不写 id。要删条目用 removeBible 传 id。注意「画风」就是设定集的视觉总锚 bible.styleAnchor，只有这一个字段，没有独立的 brief 画风。screenplay.text 会整份替换剧本（Markdown，保留 `## 第N集` 与 `### 第N场` 两级标题；分场剧本按这两级标题对齐）。',
       parameters: {
         type: 'object',
         properties: {
           projectId: { type: 'string' },
           name: { type: 'string' },
+          screenplay: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', description: '整本剧本 Markdown（整份替换）；两级标题：## 第N集 · 标题 / ### 第N场 时间·地点' },
+              title: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
           brief: {
             type: 'object',
             properties: {
@@ -2083,6 +2135,20 @@ export function apply(ctx) {
           const id = str(args && args.projectId);
           const updated = await store.mutateProject(id, (p) => {
             if (args.name != null) p.name = str(args.name);
+            if (args.screenplay && typeof args.screenplay === 'object') {
+              const text = args.screenplay.text;
+              if (text != null) {
+                p.screenplay = Object.assign({}, p.screenplay, {
+                  title: args.screenplay.title != null ? str(args.screenplay.title) : p.name,
+                  text: str(text),
+                  source: 'manual',
+                  updatedAt: now(),
+                });
+              } else if (args.screenplay.title != null) {
+                p.screenplay.title = str(args.screenplay.title);
+                p.screenplay.updatedAt = now();
+              }
+            }
             if (args.brief && typeof args.brief === 'object') {
               ['logline', 'genre', 'audience', 'tone', 'notes', 'aspect'].forEach((k) => {
                 if (args.brief[k] != null) p.brief[k] = str(args.brief[k]);
@@ -2461,7 +2527,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_import_novel',
-      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集，剧本里放整章正文作为第一场（之后可再拆多场）。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。',
+      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集。导入后第一步是用 sdp_autofill stages=["screenplay"] 把整本小说改写成 Markdown 剧本（提示词设置 → 整本剧本），立项 / 设定集 / 资产库 / 分场剧本都从剧本走；这一步之前的分场只是整章原文。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。',
       parameters: {
         type: 'object',
         properties: {
@@ -2494,7 +2560,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_autofill',
-      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 六步全跑；只传其中几项（如 ["brief"]）就只改那几步。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
+      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：剧本 / 立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 七步全跑；只传其中几项（如 ["screenplay"]）就只改那几步。剧本阶段把整本小说按「提示词设置 → 整本剧本」写成一份 Markdown 剧本（## 第N集 / ### 第N场），后面的立项、设定集都读它，分场剧本直接按集把它拆回结构化的场（不重复调模型）；没有小说原文的集直接把已有分场整理成剧本。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
       parameters: {
         type: 'object',
         properties: {
@@ -2502,7 +2568,7 @@ export function apply(ctx) {
           episodeId: { type: 'string', description: '只处理这一集（分场剧本 / 分镜段 / 分镜完善 用）' },
           stages: {
             type: 'array', items: { type: 'string', enum: AUTOFILL_STAGES },
-            description: '要完善的阶段；不传 = 全部六步',
+            description: '要完善的阶段；不传 = 全部七步',
           },
           scope: { type: 'string', enum: ['all', 'first'], description: '全部集 / 只第 1 集' },
           wait: { type: 'boolean', description: '默认 true 等完成；false 立刻返回 jobId' },
@@ -2749,7 +2815,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_status',
-      description: '看项目与各集的阶段闸门（立项/设定集/资产/剧本/分镜/片段/成片）。宣称完成前先调它。',
+      description: '看项目与各集的阶段闸门（剧本/立项/设定集/资产/分场剧本/分镜/成片）。宣称完成前先调它。',
       parameters: { type: 'object', properties: { projectId: { type: 'string' }, episodeId: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
       output: out({}),
       timeoutMs: 30000,
@@ -2767,7 +2833,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_prompts',
-      description: '提示词设置（短剧流水线的自定义提示词模板）。key：brief 立项 / bible 设定资产 / script 剧本 / shots 分镜 / shotOptimize 分镜优化 / assetSystem 资产通用指令 / assetCharacter 角色 / assetScene 场景 / assetSceneAngle 场景机位补充规则 / assetProp 道具 / assetStoryboard 分镜图 / assetVoice 音色 / assetVariant 变体与角度 / assetOther 其它。action=get 读当前值（空字符串 = 用内置默认，返回里同时给出内置文本对照）；action=list 列出全部键、内置默认、可用变量与「画风预设」清单；action=set 写 key=text（text 传空 = 清空、用回内置）；action=reset 等于 set 成空。asset* 与 shotOptimize 由插件自己直接用（资产库补提示词 / 场景标准机位卡 / 分镜段 AI 优化）；brief / bible / script / shots 由你（agent）在写立项、设定、剧本、分镜前读取并照着写——用户说「按我的剧本提示词写」时，先 get 再动笔。',
+      description: '提示词设置（短剧流水线的自定义提示词模板）。key：screenplay 整本剧本（小说导入后第一步，输出 Markdown 剧本）/ brief 立项 / bible 设定资产 / script 分场剧本 / shots 分镜 / shotOptimize 分镜优化 / assetSystem 资产通用指令 / assetCharacter 角色 / assetScene 场景 / assetSceneAngle 场景机位补充规则 / assetProp 道具 / assetStoryboard 分镜图 / assetVoice 音色 / assetVariant 变体与角度 / assetOther 其它。action=get 读当前值（空字符串 = 用内置默认，返回里同时给出内置文本对照）；action=list 列出全部键、内置默认、可用变量与「画风预设」清单；action=set 写 key=text（text 传空 = 清空、用回内置）；action=reset 等于 set 成空。asset* 与 shotOptimize、screenplay 由插件自己直接用（资产库补提示词 / 场景标准机位卡 / 分镜段 AI 优化 / 导入后的整本剧本）；brief / bible / script / shots 由你（agent）在写立项、设定、剧本、分镜前读取并照着写——用户说「按我的剧本提示词写」时，先 get 再动笔。',
       parameters: {
         type: 'object',
         properties: {
@@ -2795,7 +2861,7 @@ export function apply(ctx) {
                 + (vars.length ? ' 变量：' + vars.map((v) => '{{' + v + '}}').join(' ') : '')
                 + '\n  内置：' + truncate(first, 120));
             });
-            lines.push('', 'plugin 直接用：asset* / shotOptimize；agent 用：brief / bible / script / shots。');
+            lines.push('', 'plugin 直接用：asset* / shotOptimize / screenplay（自动完善与剧本页）；agent 用：brief / bible / script / shots。');
             lines.push('', '## 画风预设（提示词设置 → 画风；导入小说 / 立项的下拉用它）');
             stylePresetsOf(settings).forEach((s) => {
               lines.push('- ' + s.id + ' · ' + s.name + '：' + truncate(s.prompt, 90));

@@ -15,7 +15,7 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 
 /** 设置里的提示词键：顺序 = 弹窗里的标签顺序（资产库的分类型排在最后）。 */
 export const PROMPT_KEYS = [
-  'brief', 'bible', 'script', 'shots', 'shotOptimize',
+  'screenplay', 'brief', 'bible', 'script', 'shots', 'shotOptimize',
   'assetSystem', 'assetCharacter', 'assetScene', 'assetSceneAngle', 'assetProp', 'assetStoryboard', 'assetVoice', 'assetVariant', 'assetOther',
 ];
 
@@ -31,6 +31,29 @@ export function assetPromptKey(kind) {
 }
 
 export const BUILTIN_PROMPTS = {
+  // 0.39：小说导入后的第一步。整本小说 → 一份 Markdown 剧本；
+  // 后面的立项 / 设定集 / 资产库 / 分场剧本都从这份剧本来。
+  screenplay: [
+    '你是短剧的编剧：把这一章小说改写成能直接拍的剧本（Markdown）。后面的立项、设定集、资产库、分场剧本与分镜都从这份剧本出发，所以情节与台词必须写全。',
+    '只输出这一集的剧本正文，从 `### 第1场 …` 开始：不要写集标题（`#` / `##`）、不要代码块、不要解释、不要 JSON。',
+    '格式（逐场写）：',
+    '### 第N场 时间·地点',
+    '',
+    '动作与场面：谁在做什么、空间与站位、光线与关键道具；只写镜头里看得见、听得见的东西。',
+    '角色名（情绪 / 发声方式）：台词',
+    '',
+    '规则：',
+    '- 场号从第1场连续编号；heading 固定「第N场 时间·地点」，地点用这一章里真实出现的地方。',
+    '- 保留这一章已经发生的全部情节与关键台词；不新增反转、不删人物、不改结局。',
+    '- 每句台词前写角色名，括号里写情绪与发声方式（例：张烽（压着嗓子，气息发紧））。',
+    '- 一场只办一件事；超过 12 行的场拆成两场；不写景别 / 运镜 / 焦段（那是分镜的事）。',
+    '- 台词之外的动作只写能拍出来的：位置变化、手上动作、视线、声音。',
+    '已知：项目 {{projectName}}；第 {{episodeNo}} 集；本集章节 {{chapterTitle}}；交付画幅 {{aspect}}；单集目标时长 {{targetDuration}} 秒。',
+    '',
+    '本章原文：',
+    '{{chapterText}}',
+  ].join('\n'),
+
   brief: [
     '你是短剧的立项策划，负责把一句话梗概写到位。',
     '只输出 JSON：{"logline":"","genre":"","audience":"","tone":"","notes":""}，不要代码块、不要解释。',
@@ -57,6 +80,7 @@ export const BUILTIN_PROMPTS = {
 
   script: [
     '你是短剧的分场编剧：把这一集写成可直接拍摄的分场文本，后面分镜只做「把文字变成镜头」。',
+    '如果「本集剧本」里已经有这一集的分场（`### 第N场`），就只把它整理成下面的 JSON，不要另起一套情节。',
     '只输出 JSON：{"scenes":[{"heading":"第1场 夜·出租屋玄关","body":""}]}，不要代码块、不要解释。',
     '规则：',
     '- heading 固定写成「第N场 时间·地点」，地点用设定集里的场景名。',
@@ -214,9 +238,10 @@ export function buildSceneAnglePrompt(settings, { key, name, desc, draft, styleA
 
 /** 弹窗里能点的变量；只作说明与插入，实际替换按 renderTemplate 做。 */
 export const PROMPT_VARS = {
+  screenplay: ['projectName', 'episodeNo', 'episodeTitle', 'chapterTitle', 'chapterText', 'aspect', 'targetDuration'],
   brief: ['projectName', 'logline', 'genre', 'audience', 'tone', 'notes', 'aspect', 'targetDuration'],
   bible: ['projectName', 'logline', 'genre', 'styleAnchor'],
-  script: ['projectName', 'episodeTitle', 'logline', 'styleAnchor', 'assets', 'chapterTitle', 'chapterText'],
+  script: ['projectName', 'episodeTitle', 'logline', 'styleAnchor', 'assets', 'screenplay', 'chapterTitle', 'chapterText'],
   shots: ['episodeTitle', 'sceneHeading', 'sceneBody', 'aspect', 'assets', 'voices', 'styleAnchor'],
   shotOptimize: ['title', 'duration', 'aspect', 'refs', 'voices', 'maxWords'],
   assetSystem: ['name', 'desc', 'styleAnchor', 'projectName'],
