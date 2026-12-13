@@ -1,3 +1,4 @@
+import { instructions, localEdit, draftIssue, planFor, shotKey } from './h3-prompt.js';
 /**
  * 一键自动完善（0.32）：导入小说后，用 DSH 文本模型 + 提示词设置里的七组模板，
  * 按「剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善」把整个项目跑一遍。
@@ -20,7 +21,7 @@ import {
   screenplayText, screenplaySection, parseScreenplayScenes, scenesToMarkdown,
   mergeScreenplay, coerceScenes, splitScreenplay,
 } from './screenplay.js';
-import { extractJson, mainSceneImage, narrationGuide, ensureNarration, isNarrated, narratorCard, segmentGuide, planSegments, segmentIssue, dialogueFloor, rewriteIssue, rewriteGuide } from './h3.js';
+import { extractJson, ensureTravel, travelGuide, mainSceneImage, narrationGuide, ensureNarration, isNarrated, narratorCard, segmentGuide, planSegments, segmentIssue, dialogueFloor, rewriteIssue, rewriteGuide } from './h3.js';
 
 /**
  * 阶段顺序 = 依赖顺序：剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜段 → 分镜完善。
@@ -255,7 +256,7 @@ function assetsBrief(project) {
   const rows = [];
   ['character', 'scene', 'prop', 'storyboard', 'other'].forEach((kind) => {
     project.assets.filter((a) => a.kind === kind).forEach((a) => {
-      rows.push((codes[a.id] ? codes[a.id] + ' ' : '') + (KIND_LABEL[kind] || kind) + ' ' + a.name);
+      rows.push((codes[a.id] ? codes[a.id] + ' ' : '') + (KIND_LABEL[kind] || kind) + ' ' + a.name + (a.h3Role && ['product','storyAd'].includes(project.brief.h3Genre) ? ' ('+a.h3Role+')' : ''));
     });
   });
   if (rows.length) return rows.join('；');
@@ -640,15 +641,26 @@ async function fillOneAssetPrompt(store, { projectId, assetId, settings, askMode
   const asset = project && project.assets.find((a) => a.id === assetId);
   if (!asset) return '';
   const ent = entityOf(project, asset);
+  // 变体卡（0.49.1）：和宿主的补词同口径——本卡 desc 是机位 / 状态，主卡的设定描述单独取。
+  const parentAsset = asset.parentId ? project.assets.find((a) => a.id === asset.parentId) : null;
+  const parentEnt = parentAsset ? entityOf(project, parentAsset) : null;
+  const parent = parentAsset ? {
+    kind: parentAsset.kind,
+    name: parentAsset.name,
+    prompt: str(parentAsset.prompt).trim(),
+    desc: parentEnt ? parentEnt.desc : str(parentAsset.desc),
+  } : null;
   const built = buildAssetPrompt({
     settings,
     kind: asset.kind,
     name: asset.name,
-    desc: ent ? ent.desc : (asset.desc || asset.name),
+    desc: parentAsset ? str(asset.desc) : (ent ? ent.desc : (asset.desc || asset.name)),
     styleAnchor: project.bible.styleAnchor,
     projectName: project.name,
     hasImage: false,
     draft: '',
+    parent,
+    h3Role: str(asset.h3Role),
   });
   let text = await askText(askModel, {
     system: customPrompt(settings, 'assetSystem') || ASSET_SYSTEM_FALLBACK,
@@ -928,7 +940,7 @@ async function shotsForScene({
     voices: voicesBrief(project),
     styleAnchor: project.bible.styleAnchor,
   };
-  const system = renderTemplate(promptFor(settings, 'shots'), vars);
+  const system = renderTemplate(promptFor(settings, 'shots'), vars) + '\n' + instructions(project.brief);
   const continuity = [
     si > 0 && '上场结尾：' + str(scenes[si - 1]?.body).trim().slice(-180),
     si + 1 < scenes.length && '下场开头：' + str(scenes[si + 1]?.body).trim().slice(0, 120),
@@ -940,12 +952,12 @@ async function shotsForScene({
     + '\n开镜交代人物相对位置，后续镜头从上一段的动作落点接起。换景别要服务于信息揭示或反应，保持服装、持物手、光向与视线匹配。'
     + '\n台词每秒约四个汉字，另留两秒给气口和反应；每段最多36字，过长在语义停顿处拆段。按开口顺序绑定 voices，编号仅限本段，不把素材库编号当作本段序号。'
     + (continuity ? '\n邻场仅供衔接，不拍其中的事件和台词。时空连续时沿用人物位置、视线与道具状态。\n' + continuity : '')
-    + '\n只拍当前场。按动作起点、变化和落点安排镜头，换镜要有新信息，保持轴线和视线方向。按台词长度留出停顿和反应，逐句核对说话者，不重说、不漏掉场尾。输出前核对每段图像和音色标签按本段 refs 和 voices 的顺序从 1 编号。';
+    + '\n只拍当前场。按动作起点、变化和落点安排镜头，换镜要有新信息，保持轴线和视线方向。按台词长度留出停顿和反应，逐句核对说话者，不重说、不漏掉场尾。输出前核对图像引用按本段 refs 从 1 编号。音色按 voices 顺序挂载，正文无需另写 Audio 标签。';
   const ask = (extra) => askJson(askModel, {
     system, image,
     prompt: '请为「' + (str(scene.heading) || '第' + (si + 1) + '场') + '」写分镜段，只输出 system 里约定的 JSON：{"shots":[...]}。'
-      + '\n' + segmentGuide(plan) + narrationGuide(scene.body)
-      + '\n段数按视频片段计，不按镜头计。一个 videoPrompt 可有多个镜头，在 detailed_description 内依次写 [Shot 1]、[Shot 2] At 00:03.500, the camera cuts to ...，时间码按实际节奏递增且小于段长。换机位、景别和说话人均不必另起一段。' + direction + spatial + mainHint
+      + '\n' + segmentGuide(plan) + narrationGuide(scene.body) + travelGuide(scene.body)
+      + '\n段数按视频片段计，不按镜头计。一个 videoPrompt 可有多个镜头，在对应模式的动作字段内依次写 [Shot 1]、[Shot 2] At 00:03.500, the camera cuts to ...，时间码按实际节奏递增且小于段长。换机位、景别和说话人均不必另起一段。' + direction + spatial + mainHint
       + (extra || ''),
     maxTokens: 8000,
     temperature: 0.55,
@@ -955,6 +967,8 @@ async function shotsForScene({
     if (!list.length) return '至少需要一段分镜';
     const narrationError = ensureNarration(scene.body,list);
     if (narrationError) return narrationError;
+    const movementError = ensureTravel(scene.body,list);
+    if (movementError) return movementError;
     for (const [i, item] of list.entries()) {
       const label = '第' + (i + 1) + '段';
       const text = str(item?.videoPrompt).trim();
@@ -964,6 +978,8 @@ async function shotsForScene({
       if (timing) return label + timing;
       const refs = resolveImages(item.refs);
       const voices = arr(item.voices).map(t => resolveVoiceToken(project, codes, t));
+      const structureIssue=draftIssue(text,refs.length,voices.length,item.voiceSpeakers);
+      if(structureIssue) return label+structureIssue;
       if (chosen && refs.length >= 9 && !refs.includes(chosen.card))
         return label + '请为场景辅助图留一位，refs 最多8张';
       if (refs.some(a => !a || a.kind === 'voice') || refs.length > 9 || new Set(refs).size !== refs.length)
@@ -1001,7 +1017,7 @@ async function shotsForScene({
     if (chosen && !refIds.includes(chosen.card.id)) refIds.push(chosen.card.id);
     const baseTitle = str(raw && raw.title).trim() || ('第' + (startNo + shots.length + 1) + '段');
     const total = num(raw && raw.duration, 8);
-    shots.push({
+    shots.push(planFor({...raw,narratorId:narrator?.id},{
       id: uid('sh'),
       sceneId: scene.id,
       title: baseTitle,
@@ -1019,7 +1035,7 @@ async function shotsForScene({
       dialogue: '',
       size: '近景',
       camera: '',
-    });
+    }));
   });
   return { shots, split: 0 };
 }
@@ -1139,17 +1155,15 @@ async function stageShotOptimize(store, { projectId, settings, askModel, episode
         aspect: str(shot.aspect) || str(project.brief.aspect),
         refs: arr(shot.refIds).length,
         voices: arr(shot.voiceIds).length,
-        maxWords: 220,
+        maxWords: 550,
       };
-      const system = renderTemplate(promptFor(settings, 'shotOptimize'), vars);
-      const text = await askText(askModel, {
-        system,
-        prompt: rewriteGuide + '\n参考提示词原文：\n\n' + editable,
-        maxTokens: 2400,
-        temperature: 0.5,
-      });
-      if (text && rewriteIssue(editable, text)) rejected += 1;
-      else if (text && text !== editable) updates.push({ id: shot.id, source, text });
+      const edit=localEdit(editable,renderTemplate(promptFor(settings,'shotOptimize'),vars),rewriteGuide);
+      const reply=await askText(askModel,{system:edit.system,prompt:edit.prompt,maxTokens:4000,temperature:0.3});
+      try {
+        const text=edit.merge(reply);
+        if(!text || rewriteIssue(editable,text,shot.duration)) rejected++;
+        else if(text!==editable) updates.push({id:shot.id,key:shotKey(shot),text});
+      } catch { rejected++; }
       index += 1;
       onProgress(index / total);
     }
@@ -1160,12 +1174,15 @@ async function stageShotOptimize(store, { projectId, settings, askModel, episode
         updates.forEach((u) => {
           const s = e.shots.find((x) => x.id === u.id);
           // 优化期间用户可能手改过这一段：原文变了就不覆盖。
-          if (s && str(s.videoPrompt).trim() === u.source) { s.videoPrompt = u.text; changed += 1; }
+          if (s && shotKey(s)===u.key) {
+            s.videoPrompt = layoutPrompt(u.text,s.spaceRefId ? s.refIds.indexOf(s.spaceRefId)+1 : 0);
+            changed++;
+          } else rejected++;
         });
       });
     }
   }
-  return '完善 ' + changed + '/' + total + ' 段' + (rejected ? '，台词或引用变化，保留原稿 ' + rejected + ' 段' : '');
+  return '完善 ' + changed + '/' + total + ' 段' + (rejected ? '，优化校验未通过，保留原稿 ' + rejected + ' 段' : '');
 }
 
 const RUNNERS = {

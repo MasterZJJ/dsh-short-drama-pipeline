@@ -217,6 +217,42 @@ assert.equal(planSegments('阿林：' + '字'.repeat(37), 10).count,2);
 assert.equal(segmentIssue('<d>[Chinese] ' + '字'.repeat(36) + '</d>',11),'');
 assert.match(segmentIssue('<d>[Chinese] ' + '字'.repeat(37) + '</d>',11),/超过11秒/);
 assert.ok(rewriteIssue('[Shot 1] A [Shot 2] B','[Shot 1] A B'));
+// 同一段的生成与优化共用时间轴，优化不能按篇幅重排六字段。
+const sixCut = [
+  'subject_definitions:', '<Subject 1> is a phone in <Picture 1>.',
+  'summary:', 'The phone lights up.',
+  'retention_analysis:', 'The display changes at 00:03.500.',
+  'detailed_description:', '[Shot 1] Static wide.',
+  '[Shot 2] At 00:03.500, cut to the display.',
+  'The off-screen narrator (S1) says: <d>[Chinese] 亮了。</d>',
+  'overall_soundscape:', 'Room tone.', 'non_diegetic_music:', 'N/A',
+].join('\n');
+const clearer = sixCut.replace('Static wide.', 'Static wide shot.');
+assert.equal(rewriteIssue(sixCut, clearer, 8), '');
+assert.equal(segmentIssue(sixCut,8),'');
+for (const bad of [
+  sixCut.replaceAll('\n',' '), sixCut.replace('retention_analysis:', ''),
+  sixCut.replace('summary:\n','summary: '), sixCut.replace('Room tone.', ''),
+  sixCut.replace('At 00:03.500, ', ''), sixCut.replace('At 00:03.500','At 00:04.000'),
+  sixCut.replace('At 00:03.500','At 00:09.000'), sixCut.replace('off-screen narrator','actor'),
+  sixCut.replace('The off-screen', 'At 00:04.000, the off-screen'),
+]) assert.match(rewriteIssue(sixCut, bad, 8), /保留原稿/);
+assert.match(rewriteIssue(sixCut,clearer,3.5), /时间码/);
+assert.match(segmentIssue('At 00:04.000, A. At 00:03.000, B.',8),/递增/);
+assert.equal(rewriteIssue('One paragraph.', 'One short paragraph.', 6),'');
+const editDemo = await store.createProject('优化保护');
+await store.mutateProject(editDemo.id,p=>{
+  p.episodes[0].shots = [sixCut, sixCut, sixCut].map((videoPrompt,i)=>({
+    id:'opt'+i, title:'opt'+i, videoPrompt, duration:i===2? 5:8,
+  }));
+});
+let replyIndex = 0;
+const editResult = await runAutoFill(store, {
+  projectId:editDemo.id, stages:['shotOptimize'],
+  askModel:{complete:async()=>({text:[JSON.stringify({edits:[{shotId:1,text:"Static wide shot."}]}), sixCut.replace('summary:', ''), sixCut.replace('At 00:03.500','At 00:07.000')][replyIndex++]})},
+});
+assert.match(editResult.done[0].detail, /保留原稿 2 段/);
+assert.deepEqual((await store.readProject(editDemo.id)).episodes[0].shots.map(s=>s.videoPrompt),[clearer,sixCut,sixCut]);
 const productScene = '动作与场面：' + '紫色光线扫过金属边缘，'.repeat(8) + '手机缓缓展开。屏幕亮起。\n旁白（画外音）：精彩就此展开。';
 assert.deepEqual(planSegments(productScene), {count:1,max:1});
 assert.equal(planSegments('动作：她抬头。\n旁白（画外音）：'+'字'.repeat(37)).count,2);
@@ -380,7 +416,7 @@ const h3Run = n => generateH3(store, {
     async complete({system}) {
       const pack = system.includes('H3:SCRIPT')
         ? { scenes: [{ heading: '卧室', body: '她抬头。' }] }
-        : { shots: [{ duration: 4, six: { summary: 'Reaction', detailed_description: '<d>[Chinese] ' + '字'.repeat(n()) + '</d>' } }] };
+        : { shots: [{ duration: 4, six: { integrated_multimodal_description: '[Shot 1] (S1) <d>[Chinese] ' + '字'.repeat(n()) + '</d>',overall_soundscape:'Wind.',non_diegetic_music:'N/A' } }] };
       return { text: JSON.stringify(pack) };
     },
   },
@@ -456,3 +492,27 @@ const sixVo=[{six:{detailed_description:'[Shot 1] A door.'}}];
 assert.equal(ensureNarration('旁白：门开了。',sixVo,true),'');
 assert.ok(isNarrated(sixVo[0].six.detailed_description));
 console.log('NARRATOR OK');
+
+import {travelDirection,ensureTravel,travelGuide} from '../h3.js';
+const street='动作与场面：白天，玻璃幕墙的街区。林夏自画面右侧走入，银灰短外套，步伐轻快；走了两步。\n旁白：轻巧一点，自由多一点。';
+assert.equal(travelDirection(street),'left');
+assert.equal(travelDirection('自画面左侧走入。'),'right');
+assert.equal(travelDirection('她从右向左走。'),'left');
+assert.equal(travelDirection('他从画面右侧走入，转身折返。'),'');
+assert.equal(travelDirection('甲自画面左侧走入，乙自画面右侧走入。'),'');
+assert.equal(travelDirection('旁白：他从画面右侧走入。\n动作：她抬起右手。'),'');
+assert.match(travelGuide(street),/screen right to screen left/);
+const walkingShots=[{videoPrompt:'subject_definitions:\nA\n\ndetailed_description:\n[Shot 1] walks right to left.\n[Shot 2] At 00:04.000, she looks at her right hand.'}];
+assert.equal(ensureTravel(street,walkingShots),'');
+const patched=walkingShots[0].videoPrompt;
+assert.match(patched,/detailed_description:\nScreen direction: continuous travel from screen right to screen left/);
+assert.match(patched,/scenery drifts screen right/);
+assert.equal(ensureTravel(street,walkingShots),'');
+assert.equal(patched,walkingShots[0].videoPrompt);
+assert.ok(ensureTravel(street,[{videoPrompt:'she walks left to right'}]));
+assert.ok(rewriteIssue(patched,patched.replace('walks right to left','walks left to right')));
+assert.ok(rewriteIssue(patched,patched.replace(/^Screen direction:.*$/m,'')));
+const movingSix=[{six:{detailed_description:'[Shot 1] Side view.'}}];
+assert.equal(ensureTravel('从画面左侧跑入。',movingSix,true),'');
+assert.match(movingSix[0].six.detailed_description,/faces screen right/);
+console.log('SCREEN DIRECTION OK');

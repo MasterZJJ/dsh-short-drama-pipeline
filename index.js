@@ -23,7 +23,8 @@ import {
   BUILTIN_STYLES, stylePresetsOf, styleById,
 } from './prompts.js';
 import { renderMovie, probeMedia, checkTools } from './render.js';
-import { isNarrated, H3_SKILL_NAME, loadH3Skill, generateH3, extractJson, rewriteIssue, rewriteGuide } from './h3.js';
+import { prepareVideo, localEdit } from './h3-prompt.js';
+import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson, rewriteIssue, rewriteGuide } from './h3.js';
 import {
   runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
   generateSceneShots,
@@ -35,7 +36,7 @@ import {
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.42.0';
+const VERSION = '0.49.0';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -104,118 +105,9 @@ function orderedRefAssets(project, ep, shot) {
   return out;
 }
 
-/** 本段所在场的标题与设定集描述，以及对应的场景资产（按名字匹配）。 */
-function sceneContext(project, ep, shot) {
-  const scene = arr(ep && ep.script && ep.script.scenes).find((s) => s.id === shot.sceneId);
-  if (!scene) return null;
-  const name = String(scene.heading || '').split('·').pop().trim();
-  const bibleScene = arr(project.bible.scenes).find((b) => b.name && (scene.heading || '').includes(b.name)) || null;
-  const asset = bibleScene
-    ? project.assets.find((a) => a.kind === 'scene' && a.refId === bibleScene.id && a.imageFile)
-    : project.assets.find((a) => a.kind === 'scene' && a.name && name.includes(a.name) && a.imageFile);
-  return { heading: scene.heading || '', desc: bibleScene ? bibleScene.desc : '', asset: asset || null };
-}
-
 function refLegend(project, refs) {
   const codes = assetCodeMap(project.assets);
   return refs.map((a, i) => (i + 1) + ' = ' + (codes[a.id] || a.id) + ' ' + assetTitle(project, a) + ' (' + a.kind + ')').join('; ');
-}
-
-async function referenceDataUrls(store, project, ep, shot) {
-  const out = [];
-  for (const a of orderedRefAssets(project, ep, shot)) {
-    try {
-      const f = await store.readFile(project.id, a.imageFile);
-      out.push('data:' + (a.imageMime || f.mime || 'image/png') + ';base64,' + f.data.toString('base64'));
-    } catch { /* 附件缺失不阻断生成 */ }
-  }
-  return out;
-}
-
-/** 音色参考：声音资产卡的试听音频，按 voiceIds 顺序最多 3 条（<Audio 1..3>）。 */
-async function voiceReferenceDataUrls(store, project, shot) {
-  const ids = arr(shot.voiceIds).length ? arr(shot.voiceIds) : (str(shot.voiceId) ? [str(shot.voiceId)] : []);
-  const out = [];
-  for (const id of ids.slice(0, MAX_SHOT_VOICES)) {
-    const a = project.assets.find((x) => x.kind === 'voice' && x.id === id && x.audioFile);
-    if (!a) continue;
-    try {
-      const f = await store.readFile(project.id, a.audioFile);
-      out.push('data:' + (a.audioMime || f.mime || 'audio/mpeg') + ';base64,' + f.data.toString('base64'));
-    } catch { /* 附件缺失不阻断生成 */ }
-  }
-  return out;
-}
-
-/**
- * 拼出这一段的视频提示词；shot.videoPrompt 是唯一来源，原样发出。
- *
- * 导入时整段原文（<d> 台词 / <Audio N> / 声场 / 音乐）一字不改，
- * 生成时也只做「加图例、制作说明、音频口径」这些外层拼装，绝不重写正文。
- * <Picture N> 直接对应 shot.refIds 的第 N 张（导入时按原编号补齐到 1..max）。
- *
- * 关键：提示词里的中文（场标题、Beat、机位、景别）是**制作说明**，不是台词。
- * H3 这类带音频的视频模型会把提示词里的中文念出来，所以：
- *   - 视觉与表演写在最前；
- *   - 制作说明单独成块并明确“不朗读、不上屏”；
- *   - 覆盖词里没有 <d> 时，音频只允许环境声与拟音，对白由 TTS 后期加，避免双重人声；
- *   - 覆盖词里有 <d> 时反过来：只许这一句出声，并可挂声音资产卡当音色参考。
- */
-function shotVideoPrompt(project, ep, shot) {
-  const scene = sceneContext(project, ep, shot);
-  const refs = orderedRefAssets(project, ep, shot);
-  const promptText = layoutPrompt(str(shot.videoPrompt).trim(), shot.spaceRefId ? refs.findIndex(a => a.id === shot.spaceRefId) + 1 : 0);
-  // 提示词里写了 <d>…</d> = 这一段让视频模型自己出声（B 方案）。
-  const voiced = /<d>[\s\S]*?<\/d>/i.test(promptText);
-  // 挂了声音资产卡（且卡里有试听音频）= 有音色参考可送，模型按它定声线。
-  const voiceIds = arr(shot.voiceIds).length ? arr(shot.voiceIds) : (str(shot.voiceId) ? [str(shot.voiceId)] : []);
-  const voiceAssets = (voiced ? voiceIds : [])
-    .map((id) => project.assets.find((a) => a.kind === 'voice' && a.id === id && a.audioFile))
-    .filter(Boolean)
-    .slice(0, MAX_SHOT_VOICES);
-  const aspect = str(shot.aspect) || project.brief.aspect || '9:16';
-  const visual = [];
-  visual.push(promptText);
-  visual.push('One video segment, ' + round1(shot.duration) + ' seconds total. Follow all scripted shots and cuts in order within this duration.');
-  if (refs.length) {
-    visual.push('Reference images, in the order provided: ' + refLegend(project, refs) + '.');
-    visual.push('In the text above, "Picture N" and "<Picture N>" both refer to reference image N in this list, and a <Subject N> defined by Picture M must be the content of reference image M: keep those faces, wardrobes and locations, and do not swap their roles. Only the reference images the text actually cites are used; do not substitute one for another.');
-  }
-  if (voiceAssets.length) {
-    visual.push('Voice references: ' + voiceAssets.map((a, i) => '<Audio ' + (i + 1) + '>').join(', ')
-      + ' are attached voice samples; use them only as timbre references for the speaker(s) in this shot.'
-      + ' Speak only the tagged lines quoted above, keeping the timbre of the voice reference: same register, same breathiness, same voice colour.'
-      + ' The emotion, urgency, breath and ending of that line come from the delivery written in the shot text above; deliver it with that feeling instead of a flat reading.'
-      + ' Do not reuse any word from the samples.'
-      + (voiceAssets[0].gender ? ' The speaker is ' + voiceAssets[0].gender + '.' : ''));
-  }
-  const boardRefs = refs.filter((a) => a && a.kind === 'storyboard');
-  if (boardRefs.length) {
-    visual.push('Follow the storyboard reference image for composition, framing and blocking; keep its camera height and angle.');
-  }
-  if (project.bible.styleAnchor) visual.push('Overall visual anchor: ' + project.bible.styleAnchor);
-  visual.push('Keep the faces, wardrobe and location of the reference images unchanged.');
-  visual.push('No subtitles, captions, watermarks, emoji, production labels or crew notes on screen; only handwritten text explicitly described above may appear on a prop.');
-
-  // 覆盖词里写了 <d>…</d> = 这一段让视频模型自己出声（B 方案）。
-  // 此时不能继续发“不开口”的音频禁令，否则两条指令互相抵消；同时撤掉最容易
-  // 被顺口念出来的中文 Beat，只留场与机位。
-  const notes = ['PRODUCTION NOTES — instructions for the crew only. Never spoken aloud, never written on screen, never shown as captions:'
-    + (voiced ? ' all Chinese text in this prompt is crew notation unless it is inside <d>…</d>; the only spoken words in this shot are those <d>…</d> lines.' : '')];
-  if (scene && scene.heading) notes.push('- Scene: ' + scene.heading + (scene.desc ? ' — ' + scene.desc : ''));
-  // 分镜段只有一条提示词正文：景别/机位/Beat 不再作为隐藏字段塞进制作说明。
-  const ambience = '';
-  const narrated = voiced && isNarrated(promptText);
-  const audio = narrated
-    ? 'AUDIO: Speak every tagged line exactly once in the written order. Narration is off-screen Mandarin voice-over. Never show the narrator or lip-sync the narration to a visible character. Keep any separately scripted on-screen dialogue with its own speaker. Use only the tagged words. No extra speech, music or subtitles.'
-    : voiced
-    ? 'AUDIO: exactly one spoken line in this shot — the <d>[Chinese]…</d> line quoted above, in Mandarin, by the on-screen subject, in the voice described above'
-      + (voiceAssets.length ? ', matched to the timbre of the voice reference(s)' : '') + '. '
-      + 'It is spoken with the volume, breath, pace and emotional landing written in the shot text, not in a flat neutral reading. '
-      + 'Everything else is diegetic ambience and foley' + ambience + '. '
-      + 'No second voice, no voice-over, no narration, no reading of any Chinese text on screen or in the notes, no music, no subtitles.'
-    : 'AUDIO: diegetic ambience and foley only' + ambience + '. No speech, no voice-over, no narration, no reading of any text aloud. Do not voice the production notes above. Dialogue is recorded separately and added in post.';
-  return [...visual, '', ...notes, '', audio].join('\n').slice(0, 12000);
 }
 
 async function setShotVideoState(store, projectId, episodeId, shotId, patch) {
@@ -238,41 +130,11 @@ async function runShotVideo(store, { projectId, episodeId, shotId, job }) {
   if (!str(shot.videoPrompt).trim()) {
     throw new Error('第' + no + '段没有参考提示词，先补提示词');
   }
-  // <Picture N> 按 shot.refIds 顺序编号；中间有一张还没图就静默跳过会让编号整体前移。
-  const missingRefs = arr(shot.refIds)
-    .map((id) => project.assets.find((a) => a.id === id))
-    .filter((a) => a && !a.imageFile);
-  if (missingRefs.length) {
-    throw new Error('第' + no + '段参考图还没图：' + missingRefs.map((a) => a.name).join('、')
-      + '；先到资产库生成/上传，再生成视频（否则 <Picture N> 会错位）');
-  }
-  // 提示词里的 <Picture N> 最大编号必须落在已挂的参考图里，否则模型会去认一张不存在的图。
-  const promptPics = [...str(shot.videoPrompt).matchAll(/<Picture\s+(\d+)>/gi)]
-    .map((m) => Number(m[1]))
-    .filter((n) => n > 0);
-  const maxPic = promptPics.length ? Math.max(...promptPics) : 0;
-  if (maxPic > arr(shot.refIds).length) {
-    throw new Error('第' + no + '段提示词引用了 Picture ' + maxPic + '，但只挂了 '
-      + arr(shot.refIds).length + ' 张参考图：这段是旧版压缩数据（编号被改过），'
-      + '请对该目录重新「扫描目录 → 导入」一次（同标题段原地刷新），或手动按编号补齐参考图');
-  }
-  await setShotVideoState(store, projectId, ep.id, shotId, { videoStatus: 'running', videoError: '' });
-  job.message = '第' + no + '段：准备参考图';
-  const refs = await referenceDataUrls(store, project, ep, shot);
-  if (shot.spaceRefId && refs.length !== arr(shot.refIds).length)
-    throw new Error('参考图读取不完整，请检查场景辅助图和其他参考图后重试');
-  const prompt = shotVideoPrompt(project, ep, shot);
-  const voiceRefs = /<d>[\s\S]*?<\/d>/i.test(str(shot.videoPrompt))
-    ? await voiceReferenceDataUrls(store, project, shot)
-    : [];
-  if (voiceRefs.length) job.message = '第' + no + '段：准备参考图 + 音色参考';
+  job.message = '第' + no + '段：核对提示词和附件';
+  const {request} = await prepareVideo(store,settings,project,shot);
+  await setShotVideoState(store, projectId, ep.id, shotId, { videoStatus:'running', videoError:'' });
   const result = await generateVideo(settings, {
-    prompt,
-    duration: num(shot.duration, 8),
-    aspect: str(shot.aspect) || project.brief.aspect || '9:16',
-    resolution: num(shot.resolution, SHOT_RESOLUTION_DEFAULT),
-    referenceImages: refs,
-    referenceAudios: voiceRefs,
+    ...request,
     onProgress: (p, message) => {
       job.progress = Math.max(0, Math.min(0.98, num(p, 0)));
       job.message = '第' + no + '段：' + (message || '生成中');
@@ -289,6 +151,7 @@ async function runShotVideo(store, { projectId, episodeId, shotId, job }) {
     videoError: '',
     videoDuration: duration,
     videoAt: now(),
+    videoSeed: num(result.seed, 0),
   });
   // 生成的视频同时进资产库「成片」：同一段原地更新，重新生成不会堆一堆重复卡。
   updated = await syncFinalAsset(store, projectId, updated, ep, shotId, put.file, put.mime, duration);
@@ -897,8 +760,9 @@ async function optimizePromptText(ctx, { text, settings, vars, guideNumber }) {
   if (!input) throw new Error('参考提示词为空，没有可优化的内容');
   if (input.length > 8000) throw new Error('参考提示词太长（上限 8000 字），先精简再优化');
   const tpl = promptFor(settings || {}, 'shotOptimize');
-  const system = renderTemplate(tpl, Object.assign({ maxWords: 220 }, vars || {}));
-  const userText = rewriteGuide + '\n参考提示词原文：\n\n' + input;
+  const edit = localEdit(input, renderTemplate(tpl, Object.assign({ maxWords: 550 }, vars || {})), rewriteGuide);
+  const system = edit.system;
+  const userText = edit.prompt;
   const r = await askDefaultModel(ctx, {
     system, promptFor: () => userText, maxTokens: 16000, temperature: 0.5,
   });
@@ -906,12 +770,12 @@ async function optimizePromptText(ctx, { text, settings, vars, guideNumber }) {
   const out = String(r.text || '')
     .replace(/^```[a-z]*\s*/i, '')
     .replace(/```\s*$/, '')
-    .replace(/^["'“”]+|["'“”]+$/g, '')
     .trim();
   if (!out) throw new Error('默认模型没有返回优化稿');
-  const issue = rewriteIssue(input, out);
+  const merged = edit.merge(out);
+  const issue = rewriteIssue(input, merged, vars?.duration);
   if (issue) throw new Error(issue);
-  return { text: layoutPrompt(out, guideNumber || 0) };
+  return { text: layoutPrompt(merged, guideNumber || 0), changes:edit.changes };
 }
 
 
@@ -1081,7 +945,19 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
   }
   const ent = entityOf(project, asset.kind, asset.refId);
   const name = assetTitle(project, asset);
-  const desc = ent ? ent.desc : (asset.desc || asset.name);
+  // 变体卡（0.49.1）：desc 是这张卡自己的机位 / 状态说明，主卡的设定描述另取一次；
+  // 主卡不存在时退回旧口径（设定条目 → 本卡 desc → 卡名）。
+  const parentAsset = asset.parentId ? project.assets.find((a) => a.id === asset.parentId) : null;
+  const parentEnt = parentAsset ? entityOf(project, parentAsset.kind, parentAsset.refId) : null;
+  const parent = parentAsset ? {
+    kind: parentAsset.kind,
+    name: assetTitle(project, parentAsset),
+    prompt: str(parentAsset.prompt).trim(),
+    desc: parentEnt ? parentEnt.desc : str(parentAsset.desc),
+  } : null;
+  const desc = parentAsset
+    ? str(asset.desc)
+    : (ent ? ent.desc : (asset.desc || asset.name));
   const styleAnchor = project.bible.styleAnchor;
 
   // 默认模型（DSH 宿主的 llm + agentDefaultModel）优先；没有挂载时才回落到设置里的识图接口
@@ -1103,7 +979,7 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
           maxTokens: 16000,
           promptFor: (hasImage) => buildAssetPrompt({
             settings, kind: asset.kind, name, desc, styleAnchor, projectName: project.name, hasImage,
-            draft: str(asset.prompt).trim(),
+            draft: str(asset.prompt).trim(), parent, h3Role: str(asset.h3Role),
           }).system,
         });
         if (res && res.text) { text = res.text; usedImage = !!res.usedImage; }
@@ -1123,6 +999,8 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
         imageBuffer,
         imageMime,
         draft: str(asset.prompt).trim(),
+        parent,
+        h3Role: str(asset.h3Role),
       });
     } catch (e) {
       if (modelError) {
@@ -1677,6 +1555,15 @@ export function apply(ctx) {
       const presets = Array.isArray(args && args.presets) ? args.presets : [];
       const settings = await store.saveSettings({ styles: { presets } });
       return { presets: stylePresetsOf(settings), defaults: BUILTIN_STYLES };
+    },
+    async previewShotRequest(args) {
+      const project=await store.readProject(str(args.projectId));
+      if(!project) throw Error('项目不存在');
+      const ep=findEpisode(project,str(args.episodeId));
+      const shot=ep && findShot(ep,str(args.shotId));
+      if(!shot) throw Error('分镜段不存在');
+      const {preview}=await prepareVideo(store,await store.getSettings(),project,shot);
+      return preview;
     },
     async optimizePrompt(args) {
       const settings = await store.getSettings();
@@ -2332,7 +2219,7 @@ export function apply(ctx) {
                   refIds, assetIds: refIds.filter((id) => !arr(s.storyboardIds).includes(id)),
                   storyboardIds: refIds.filter((id) => arr(s.storyboardIds).includes(id)),
                   videoPrompt: s.videoPrompt != null ? str(s.videoPrompt) : (old ? old.videoPrompt : ''),
-                  voiceIds,
+                  voiceIds, voiceSpeakers:old?.voiceSpeakers, promptPlan:old?.promptPlan, spaceRefId:old?.spaceRefId,
                   voiceId: voiceIds[0] || (s.voiceIds == null && s.voiceId != null ? str(s.voiceId) : ''),
                   // 生成产物由生成工具维护：整组替换分镜时保留原段已生成的文件
                   videoFile: old ? old.videoFile : '',
@@ -2438,7 +2325,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_assets',
-      description: '项目级资产库操作。action=list/add/update/sync/import/generate/tts/fillPrompt/delete。kind 支持 character/scene/prop/storyboard/voice/variant/other；storyboard 是分镜资产，可被分镜段 refIds 引用（旧字段 storyboardIds 仍兼容）。variant = 变体卡：必须带 asset.parentId（场景卡 = 角度素材；道具卡 = 角度 / 状态；角色卡 = 表情 / 造型），不进资产库主列表、不占「图N」编号与资产闸门，编号按父卡 角N（场景）/ 变N（道具 / 角色）；删除主卡会连带删掉它的变体卡。import 会连同提示词与附件一起从另一个项目复制（一对一）；generate 用已配置的生图接口；tts 用已配置的语音接口；fillPrompt 用 DSH 默认模型按 H3 规范补提示词（没有默认模型时回落到设置里的识图接口）；给场景卡 fillPrompt 时如果这张场景还没有变体卡，会固定建 3 张标准机位卡：平视图（主图）、对向反向平视回望图（主图 + 平视图）、90°垂直正俯上帝视角（前三张），无需 DSH 模型；旧版 5 张机位会自动升级。',
+      description: '项目级资产库操作。action=list/add/update/sync/import/generate/tts/fillPrompt/delete。kind 支持 character/scene/prop/storyboard/voice/variant/other；storyboard 是分镜资产，可被分镜段 refIds 引用（旧字段 storyboardIds 仍兼容）。variant = 变体卡：必须带 asset.parentId（场景卡 = 角度素材；道具卡 = 角度 / 状态；角色卡 = 表情 / 造型），不进资产库主列表、不占「图N」编号与资产闸门，编号按父卡 角N（场景）/ 变N（道具 / 角色）；删除主卡会连带删掉它的变体卡。import 会连同提示词与附件一起从另一个项目复制（一对一）；generate 用已配置的生图接口；tts 用已配置的语音接口；fillPrompt 用 DSH 默认模型按 H3 规范补提示词（没有默认模型时回落到设置里的识图接口）；变体卡补词按主卡的提示词设置（道具 / 角色；场景变体用「场景机位」）+ 母版卡提示词 + 本卡机位 / 状态说明 + 本卡现有提示词拼 system，仍是一张图一个变化；给场景卡 fillPrompt 时如果这张场景还没有变体卡，会固定建 3 张标准机位卡：平视图（主图）、对向反向平视回望图（主图 + 平视图）、90°垂直正俯上帝视角（前三张），无需 DSH 模型；旧版 5 张机位会自动升级。',
       parameters: {
         type: 'object',
         properties: {

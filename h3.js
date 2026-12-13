@@ -1,3 +1,4 @@
+import { instructions, cutIssue, planFor, actionText, draftIssue } from './h3-prompt.js';
 /**
  * 小说 → 漫剧老李（forest-laoli-h3）→ 项目的生成器。
  *
@@ -86,7 +87,7 @@ export function narrationLines(body) {
 export function narrationGuide(body) {
   const lines = narrationLines(body);
   if (!lines.length) return '';
-  return '\n本场有明确旁白，即使空镜也必须发声。旁白不是后期另配的环境声。将下列原句按顺序各写一次，放在 detailed_description 中，使用 The off-screen narrator (S1) says it in a clear, natural voice: <d>[Chinese] 原句</d>。旁白不占画面主体，不要新增人物，不让画中人对口型。voices 包含旁白音色。不要禁止人声。原句：\n' + lines.join('\n');
+  return '\n本场有明确旁白，即使空镜也必须发声。旁白不是后期另配的环境声。将下列原句按顺序各写一次，放在当前模式的动作描述字段中，使用 The off-screen narrator (S1) says in an off-screen voiceover: <d>[Chinese] 原句</d>。S1 仅作示例，按本段首次发声顺序确定说话人编号。旁白不占画面主体，不要新增人物，不让画中人对口型。voices 包含旁白音色。不要禁止人声。原句：\n' + lines.join('\n');
 }
 
 export function isNarrated(text) {
@@ -100,19 +101,20 @@ export function narratorCard(project) {
 }
 
 // 仅处理模型新返回的分镜。单段缺旁白时按原文补齐，多段不猜测落点。
+function setAction(six,value) { six[six.integrated_multimodal_description?'integrated_multimodal_description':'detailed_description']=value; }
 export function ensureNarration(body, shots, sixMode=false) {
   const lines = narrationLines(body);
   if (!lines.length || !shots.length) return '';
-  const prompts = shots.map(s => str(sixMode ? s?.six?.detailed_description : s?.videoPrompt));
+  const prompts = shots.map(s => str(sixMode ? (s?.six?.detailed_description||s?.six?.integrated_multimodal_description) : s?.videoPrompt));
   const spoken = prompts.flatMap(t => [...t.matchAll(/<d>\s*(?:\[Chinese\])?\s*([\s\S]*?)<\/d>/gi)].map(m=>m[1].trim()));
-  const clean = x=>x.replace(/[\s\p{P}]/gu,'');
+  const clean = x=>x.replace(/<scenetrans>/gi,'').replace(/[\s\p{P}]/gu,'');
   if (!spoken.length && shots.length===1 && prompts[0].trim()) {
     const text = prompts[0];
     const at = text.search(/^\s*(?:overall_soundscape|non_diegetic_music)\s*:/im);
     const pos = at < 0 ? text.length : at;
-    const cue = lines.map(line=>'The off-screen narrator (S1) says it in a clear, natural voice with brief pauses and a crisp finish: <d>[Chinese] ' + line + '</d>').join('\n');
+    const cue = lines.map(line=>'The off-screen narrator (S1) says in an off-screen voiceover with brief pauses and a crisp finish: <d>[Chinese] ' + line + '</d>').join('\n');
     const out = text.slice(0,pos).trimEnd() + '\n' + cue + (pos<text.length ? '\n\n'+text.slice(pos).trimStart() : '');
-    if (sixMode) shots[0].six.detailed_description=out;
+    if (sixMode) setAction(shots[0].six,out);
     else shots[0].videoPrompt=out;
     return '';
   }
@@ -131,9 +133,64 @@ export function ensureNarration(body, shots, sixMode=false) {
     if (!only && !isNarrated(text)) return '请将旁白明确标为 off-screen narrator，与人物对白区分';
     if (only && !isNarrated(text)) {
       const out = text.replace(/<d>/gi,'The off-screen narrator says: <d>');
-      if (sixMode) shots[i].six.detailed_description=out;
+      if (sixMode) setAction(shots[i].six,out);
       else shots[i].videoPrompt=out;
     }
+  }
+  return '';
+}
+
+// 只从动作行推断明确的横向行进。转身、纵深移动或多人方向冲突时交给分镜师处理。
+export function travelDirection(body) {
+  const actions = str(body).replace(/<d>[\s\S]*?<\/d>/gi,'')
+    .split(/\r?\n/).filter(line=>!(/^[^：:]{1,32}[：:]/.test(line) &&
+       !/^\s*(?:动作|场面|画面|镜头|调度|走位|场景)/.test(line))).join('\n');
+  if (/转身|折返|掉头|回头|转向|返回|转弯|迎面|相向|朝镜头|向镜头|走向远处|走向纵深|背对镜头|走向镜头|倒退/.test(actions)) return '';
+  const ends = new Set();
+  for (const m of actions.matchAll(/(?:自|从|由)(?:画面|屏幕)?([左右])(?:侧|边|端|方)?(?:向|往|至|到)(?:画面|屏幕)?([左右])(?:侧|边|端|方)?(?:缓缓|快步|轻快地)?(?:走|行|跑|穿|移|迈|奔|骑|驶)/g)) {
+    if (m[1] !== m[2]) ends.add(m[2]);
+  }
+  for (const m of actions.matchAll(/(?:从|自|由)(?:画面|屏幕)([左右])(?:侧|边|端|方)?(?:缓缓|快步|轻快地)?(?:走|跑|迈|奔|骑|驶|步)(?:进|入|来)/g))
+    ends.add(m[1]==='右'?'左':'右');
+  for (const m of actions.matchAll(/(?:向|往|朝)(?:画面|屏幕)([左右])(?:侧|边|端|方)?(?:走|行|跑|移|迈|奔|骑|驶)/g)) ends.add(m[1]);
+  return ends.size === 1 ? (ends.has('左') ? 'left' : 'right') : '';
+}
+
+export function travelGuide(body) {
+  const dest = travelDirection(body);
+  const base = '\n行走方向以观众画面为准，区分人物自身左右和画面左右。每次切镜都接上一步的朝向、步态及轴线；只有剧本明确转身时才改变行进方向。';
+  if (!dest) return base;
+  const from = dest==='left'?'right':'left';
+  return base + '本场横向行进为 screen ' + from + ' to screen ' + dest +
+    '。每个涉及行进的 [Shot N] 明写朝向 screen ' + dest + '，前方留白。侧向跟拍时相机同向移动，固定背景向 screen ' + from + ' 滑动。';
+}
+
+function travelConflict(text, dest) {
+  const from = dest === 'left' ? 'right' : 'left';
+  const action = str(text).replace(/<d>[\s\S]*?<\/d>/gi,'').split(/overall_soundscape:/i)[0];
+  // 不把手持物、布景位置或背景反向滑动误判成人物行进。
+  const motion = new RegExp('\\b(?:walks?|walking|runs?|running|strides?|striding|jogs?|jogging|travels?|traveling)\\s+(?:steadily\\s+)?(?:(?:from\\s+)?(?:screen[ -])?'+dest+'[ -]to[ -](?:screen[ -])?|(?:toward(?:s)?|to)\\s+(?:the\\s+)?screen[ -]|screen[ -])'+from+'\\b','i');
+  return motion.test(action);
+}
+
+export function ensureTravel(body, shots, sixMode=false) {
+  const dest = travelDirection(body);
+  if (!dest) return '';
+  const from = dest==='left'?'right':'left';
+  const rule = 'Screen direction: continuous travel from screen ' + from + ' to screen ' + dest +
+    '. Across every cut the moving subject faces screen ' + dest + ', with lead room on the ' + dest +
+    '. Keep the camera on the same side of the path. During parallel tracking, the camera travels ' + dest +
+    ' and stationary scenery drifts screen ' + from + '.';
+  for (const shot of shots) {
+    const value = str(sixMode ? (shot?.six?.detailed_description||shot?.six?.integrated_multimodal_description) : shot?.videoPrompt);
+    if (!value.trim()) continue;
+    if (travelConflict(value,dest)) return '人物行进方向与剧本冲突，请将各镜头统一为朝画面' + (dest==='left'?'左':'右') + '行进';
+    if (value.includes(rule)) continue;
+    const marker = /(?:detailed_description|integrated_multimodal_description)\s*:\s*/i.exec(value);
+    const pos = marker ? marker.index + marker[0].length : 0;
+    const out = value.slice(0,pos) + rule + '\n' + value.slice(pos);
+    if (sixMode) setAction(shot.six,out);
+    else shot.videoPrompt=out;
   }
   return '';
 }
@@ -142,24 +199,57 @@ export function segmentIssue(text, duration) {
   if (dialogueFloor(text) > 11) return '台词超过11秒，请按语义拆段并保留原文';
   if (num(duration, 8) > 11) return '整段超过11秒，请重排段内镜头，每段最多11秒';
   const limit = Math.max(4, Math.round(num(duration,8)), dialogueFloor(text));
-  for (const m of str(text).matchAll(/\bAt\s+(\d+):(\d+(?:\.\d+)?)/gi)) {
-    if (Number(m[1])*60 + Number(m[2]) >= limit) return '镜头时间码必须小于本段时长';
+  return timingIssue(text, limit) || cutIssue(text,limit);
+}
+
+// retention_analysis 可复述同一个切点，只有动作描述使用连续的时间轴。
+function timingIssue(text, limit) {
+  const body = str(text).split(/^[ \t]*detailed_description[ \t]*:/im).pop()
+    .split(/^[ \t]*(?:overall_soundscape|non_diegetic_music)[ \t]*:/im)[0]
+    .replace(/<d>[\s\S]*?<\/d>/gi, '');
+  let last = -1;
+  for (const m of body.matchAll(/\bAt\s+(\d+):(\d+(?:\.\d+)?)/gi)) {
+    const t = Number(m[1])*60 + Number(m[2]);
+    if (t >= limit) return '镜头时间码必须小于本段时长';
+    if (t <= last) return '镜头时间码必须严格递增';
+    last = t;
   }
   return '';
 }
 
-// 保护台词及说话人顺序，并核对参考标记。允许改写镜头描述。
-export function rewriteIssue(before, after) {
+function fieldLayout(text) {
+  const re = new RegExp('^[ \\t]*(' + H3_KEYS.join('|') + ')[ \\t]*:[ \\t]*', 'gm');
+  const fields = [...text.matchAll(re)];
+  return fields.map((m,i) => {
+    const body = text.slice(m.index+m[0].length, fields[i+1]?.index);
+    return [m[1], /^\r?\n/.test(body), !!body.trim()];
+  });
+}
+
+// 保护字段、时间码、台词及说话人顺序。老式单段稿不强制补六字段。
+export function rewriteIssue(before, after, duration) {
+  if (JSON.stringify(fieldLayout(str(before))) !== JSON.stringify(fieldLayout(str(after))))
+    return '优化稿改变了字段结构或清空了字段，已保留原稿';
+  const limit = Number(duration) || 11;
+  const timing = limit > 11 ? '整段超过11秒' : timingIssue(after,limit);
+  if (timing) return timing + '，已保留原稿';
+  const actionMarkers = t => actionText(t).match(/\[Shot\s+\d+\]|<d>[\s\S]*?<\/d>|\(S\d+(?:,S\d+)*\)|\bAt\s+\d+:\d+(?:\.\d+)?/gi)||[];
+  if (JSON.stringify(actionMarkers(before))!==JSON.stringify(actionMarkers(after))) return '镜头或台词归属变化，已保留原稿';
+  const directions = t => str(t).match(/^Screen direction:.*$/gm) || [];
+  if (JSON.stringify(directions(before)) !== JSON.stringify(directions(after)))
+    return '优化稿改变了行进方向，已保留原稿';
+  const lock = str(before).match(/^Screen direction: continuous travel from screen (?:left|right) to screen (left|right)\..*$/m);
+  if (lock && (!str(after).includes(lock[0]) || travelConflict(after,lock[1]))) return '优化稿改变了行进方向，已保留原稿';
   if (isNarrated(before) && !isNarrated(after)) return '优化稿丢失了画外音标记，已保留原稿';
-  const signature = text => str(text).match(/\[Shot\s+\d+\]|<d>[\s\S]*?<\/d>|<\/?d>|\(S\d+\)|<?\b(?:Picture|Audio|Subject)\s+\d+\b>?/gi) || [];
+  const signature = text => str(text).match(/"[^"\n]*"|\[Shot\s+\d+\]|\b(?:At\s+)?\d+:\d{2}(?:\.\d+)?\b|\boff-screen narrator\b|<d>[\s\S]*?<\/d>|<\/?d>|\(S\d+\)|<?\b(?:Picture|Audio|Subject)\s+\d+\b>?/gi) || [];
   const a = signature(before), b = signature(after);
   if (a.length !== b.length || a.some((v, i) => v !== b[i])) {
-    return '优化稿改变了台词、说话人或参考编号，已保留原稿';
+    return '优化稿改变了镜头、时间码、台词、说话人或参考编号，已保留原稿';
   }
   return '';
 }
 
-export const rewriteGuide = '保留原有旁白的 off-screen narrator 标记，不能改为画内角色发言。保留段内所有 [Shot N]、切镜顺序及原有镜头数量；段内可多镜头，总长最多11秒。逐字保留每个 <d> 台词块及其说话人，按原顺序原样保留 Subject、Picture、Audio 编号及 (S1) 等标记。沿用原有字段结构、人物外观、服装与空间关系。以眼神、呼吸和手部动作表现情绪，保留动作起点与落点。';
+export const rewriteGuide = '原稿六字段标题、分行和顺序不变，普通正文不转格式。所有时间码逐字保留且归属原镜头，不增删、不挪动。逐字保留 Screen direction: 所在行及镜头之间的运动方向。保留原有旁白的 off-screen narrator 标记，不能改为画内角色发言。保留段内所有 [Shot N]、切镜顺序及原有镜头数量；段内可多镜头，总长最多11秒。逐字保留每个 <d> 台词块及其说话人，按原顺序原样保留 Subject、Picture、Audio 编号及 (S1) 等标记。沿用原有字段结构、人物外观、服装与空间关系。只润色已有表演和发声，不给空镜加人，不新增动作或强制定格。保留动作起点与落点。';
 
 const SCRIPT_MARK = 'H3:SCRIPT';
 const SHOTS_MARK = 'H3:SHOTS';
@@ -192,90 +282,17 @@ const SHOTS_SCHEMA = `{
       "duration": 8,
       "six": {
         "subject_definitions": "<Subject 1> is the young woman in Picture 1: ...",
-        "summary": "One visible sentence about what happens.",
+        "summary": "[reference generation] One visible sentence about what happens.",
         "retention_analysis": "The woman and the hallway are fully_preserved; the door is partially_preserved (it opens at the end).",
         "detailed_description": "[Shot 1] ... [Shot 2] At 00:04.000, ...",
-        "overall_soundscape": "Room tone, rain on the window, a paper rustle. No music, no speech.",
-        "non_diegetic_music": "None."
+        "overall_soundscape": "Room tone, rain on the window, a paper rustle.",
+        "non_diegetic_music": "N/A"
       },
       "refs": ["角色名", "场景名"],
       "voices": ["角色名"]
     }
   ]
 }`;
-
-/** H3 的六段式顺序与写作口径；拼在技能正文之后，避免模型漏字段。 */
-const FORMAT_CONTRACT = `
-【H3 六段式硬契约（字段名、顺序不可改）】
-subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music
-
-【照这个结构写（内容换成你的戏，格式不要变）】
-subject_definitions:
-<Subject 1> is the young man in Picture 1: twenty-eight, messy short hair, dark circles, a pilled grey hoodie, oil stains on his fingers. Image used to lock his appearance.
-<Subject 2> is the machine in Picture 2: one metre tall, grey-white shell, a single movable index finger, a black glass panel for a head. Image used to lock the prop.
-<Subject 3> is the laboratory in Picture 3: a cold blue-grey industrial room, one workbench at the centre, one door on the left, one shelf on the right. Image used to lock the space.
-
-summary:
-reference generation — The young man sets the pen down, turns to the machine and asks whether it will sign.
-
-retention_analysis:
-<Subject 1> (image): fully_preserved — face, hair, hoodie and oil stains retained.
-<Subject 2> (image): partially_preserved — shell, finger and glass panel retained; the finger moves in shot 2.
-<Subject 3> (image): fully_preserved — workbench, door, shelf and light position retained.
-
-detailed_description:
-Photoreal live-action, cold blue-grey palette. One hard pool of white light falls from the ceiling lamp onto the workbench, thin dust crosses the beam, a blurred steel shelf edge sits in the near foreground.
-The camera stays on the same side of them throughout; <Subject 1> is on the left, <Subject 2> is on the right.
-[Shot 1] Medium shot, 45-degree side angle, static; inside <Subject 3>, <Subject 1> sits at the workbench with a pen in his right hand, the pen tip above the signature line, his eyebrows drawn low; the door stays shut.
-[Shot 2] At 00:03.500, the camera cuts to a medium close-up, slightly low angle, sliding forward 12 cm over two seconds on a rail; <Subject 1> lays the pen down and turns his head toward <Subject 2>, his jaw tight, his throat moving once in a swallow, and the man with a low, dry, slightly hoarse voice (S1) says it through his teeth, each syllable short and bitten off, the last word dropping under his breath: <d>[Chinese] 你到底签不签？</d> <Subject 2> stays still on the bench.
-
-overall_soundscape:
-Low room tone, a faint electrical hum, one soft click of a pen on metal, a chair creaking once.
-
-non_diegetic_music:
-None.
-
-【台词的发声位 · 每句台词都要有情绪语气】
-- 结构：the <角色> with a <音高/音质/年龄感> voice (Sx) says it <音量/气口> <语速与咬字> <情绪落点>: <d>[Chinese] 台词</d>
-- 「says it」后面必须跟 2-3 个**可听见**的发声动作：音量（压着嗓子 / 几乎贴耳 / 提到更高一截）、气口（憋住气 / 换气声 / 气不够用）、语速与咬字（一字一顿 / 短促连击 / 拖长尾音）、情绪落点（把话按下去 / 顶出来 / 说到一半咽回去 / 尾音落下或抬起）。全部写成物理描述。
-- 禁心理词（angry / sad / nervous / 心如死灰 / 感到愤怒）、禁比喻、禁否定词、禁音乐词；这句台词的情绪只能靠「它是怎么被说出来的」来体现。
-- 同一段内同一说话人的**音色短语**（音高 / 音质 / 年龄感 + (Sx)）一字不改；变的是**情绪与语速**。同一说话人两句台词的发声位不许雷同。
-- 发声位配方（照这个结构用，换成这一句的情绪；配方里出现的都是可听见的物理描述，直接抄句式、换情绪）：
-  【怒】
-  · 压着火的狠劲：says it through his teeth, each syllable short and bitten off, the last word dropped under his breath
-  · 爆发式怒：says it loud in one hard rush, the voice pushed up from the chest, the last word tearing off
-  · 咆哮：says it at the top of the voice, the words tearing out of the throat, the last syllable cracking
-  · 越平静越狠：says it slow and level, each word set down on its own, the ending settling flat and hard
-  【哭 / 战栗】
-  · 强忍眼泪：says it in a thin voice held tight, the edges of the words shaking, the last one pinched shut
-  · 崩溃大哭：says it with the voice breaking in the middle, the words running wet, the last one coming out as breath alone
-  · 哽咽（咽回去）：says it with the throat closing, the words half swallowed, the last one trailing into a breath
-  · 边哭边硬撑：says it with the voice shaking between breaths, the words coming out in pieces, the last one holding on
-  · 怕到发抖：says it fast and thin, the voice trembling on every word, the last one jumping away
-  【其他高频】
-  · 疲惫麻木：says it flat and tired, the words running out of air, the last one trailing away
-  · 强撑镇定：says it evenly on a held breath, the words placed down flat, the last one trailing into the room tone
-  · 急切：says it fast with the breath running out, the words piling on top of each other
-  · 心虚躲闪：says it half to one side, the words coming out in pieces, the last one let go early
-  · 冷判宣判：says it slow and level, each word set down on its own, the ending settling flat
-  · 嘲讽：says it lightly with the words held back, the last one landing with a small bite
-  · 央求：says it low and unsteady, the words pushed out one by one, the last one held open
-  · 认了泄气：says it with the air gone out of it, the words sinking lower, the ending left open
-  · 机械（机器 / 播报）：says it in the same flat register, each word equal in weight, the last one landing with a click
-
-【写死的规则】
-- 六段正文一律英文；只有 <d> 内保留中文台词。台词只能来自本场剧本，一字不改。
-- detailed_description 开场先写：风格 + 光位（光源/方向/光质）+ 空气介质（尘/烟/雾）+ 前景遮挡，再写正向越轴不变式，再进 [Shot]。
-- 每个 [Shot] 的行头必须写：景别 + 机位角度 + 运镜（static / the camera holds still / the camera cuts to / sliding forward N cm over N seconds on a rail）；分号后只写可见动作与状态。
-- 所有人物、场景、道具在正文一律用 <Subject N>，不许用“the young man / the machine”这类普通名词代替已定义主体；定义了就必须在本段正文出现。
-- 首镜写 [Shot 1]；后续写 [Shot 2] At 00:03.500, 时间严格递增且小于本段时长；切镜只用 the camera cuts to / the shot cuts to。
-- 每段内部可有一个或多个 [Shot]；一个 [Shot] 只做一个主要动作；文戏 70% 用固定机位。
-- 门窗状态必须显式写（the door stays shut / the door hangs open），人不许穿过门洞；画外敲门等动作只放 overall_soundscape，不写进正文。
-- 情绪只写眉/眼/口/颌的可见动作（画面描写层）；不写 angry / sad / nervous / 比喻 / 心理动词 / 否定词 / 音乐词。台词的情绪走上面的【发声位】，不写进画面动作。
-- overall_soundscape 只写环境声与拟音，不写人声、不写音乐；non_diegetic_music 固定 "None."。
-- 参考图编号 <Picture N> 与本段 refs 数组顺序一一对应；refs 最多 5 个，按实际使用顺序列。
-- 末镜最后一句写 the camera holds still and the frame holds for one second. 做定格。
-`;
 
 function stripFence(text) {
   return String(text || '')
@@ -366,7 +383,6 @@ export function buildScriptSystem(skill) {
     '<skill>',
     str(skill && skill.content),
     '</skill>',
-    FORMAT_CONTRACT,
     '【任务标记：' + SCRIPT_MARK + '】',
     '把用户给出的这一章小说改编成短剧的一集，输出剧本层 + 资产层的一次性施工数据。',
     '只输出一个 JSON 对象：不要 Markdown 代码块、不要解释、不要注释、不要在 JSON 前后加任何字。',
@@ -405,48 +421,13 @@ export function buildScriptUser({ project, episode, chapter, targetDuration, asp
   return lines.join('\n');
 }
 
-async function loadH3Example(skill) {
-  const base = str(skill && skill.basePath);
-  if (!base) return '';
-  try {
-    const text = await fs.readFile(path.join(base, 'references', 'examples.md'), 'utf8');
-    const start = text.indexOf('## 样例一');
-    const end = text.indexOf('## 样例二');
-    if (start < 0) return '';
-    let chunk = text.slice(start, end > start ? end : start + 5200).trim();
-    const note = chunk.indexOf('**这一段做对了什么**');
-    if (note > 0) chunk = chunk.slice(0, note).trim();
-    return chunk.replace(/^```[a-z]*\s*$/gim, '').replace(/^```\s*$/gm, '').trim();
-  } catch { return ''; }
-}
-
-export function buildShotsSystem(skill, example) {
+export function buildShotsSystem(skill, example, brief={}) {
   return [
-    '你是「漫剧老李 / forest-laoli-h3」的 H3 分镜执行器。下面的技能全文是硬规则，必须遵守。',
-    '<skill>',
-    str(skill && skill.content),
-    '</skill>',
-    FORMAT_CONTRACT,
-    example ? '【技能自带官方样例（只照结构；画幅、风格、人物以本项目的视觉锚与参考主体为准，内容不要照抄）】\n' + example : '',
-    '【任务标记：' + SHOTS_MARK + '】',
-    '把用户给出的一场戏写成可直接投 H3 Ref2VA 的分镜段。',
-    '只输出一个 JSON 对象：不要 Markdown 代码块、不要解释、不要注释、不要在 JSON 前后加任何字。',
-    'JSON 结构必须严格如下：',
-    SHOTS_SCHEMA,
-    '注意：上面 JSON 里的字段值只是占位，实际六段内容必须按【照这个结构写】的密度写满；schema 不是长度上限。',
-    '硬要求：',
-    '1) 每段4-11秒，按本场内容决定时长，允许段内多镜头。',
-    '2) six 的六个字段必须全部有值，正文英文；只有 <d> 里保留中文台词。',
-    '3) 台词只能来自本场剧本，原文一字不改；没有台词的段 overall_soundscape 只写环境声与拟音。',
-    '4) refs 只能从用户列出的参考主体里选，按 <Picture N> 的使用顺序排，最多 5 个；角色 + 场景优先，道具按需。',
-    '5) 不要写 <Audio N>；不要把段标题、场标题、制作说明写进 detailed_description。',
-    '6) 不要写“不要越轴”“镜头不要动”这类否定句；要写正向不变式（The camera stays on the same side of them throughout.）。',
-    '7) 每段只完成一个主要动作；台词段以 the camera holds still + 换嘴切镜为主。',
-    '台词按每秒约四个汉字，另留两秒给气口和反应。每段不超过36字，长句在语义停顿处跨段衔接，不删字。保持人物服装、视线、持物手和运动方向连续。',
-    '8) non_diegetic_music 固定 "None."；overall_soundscape 禁人声、禁音乐。',
-    '9) 每句 <d> 前必须写发声位：says it + 2-3 个可听见的发声动作（音量、气口、语速咬字、情绪落点）。只写音色与语速（says at a slow pace）算不合格——那样模型会平着念。',
-    '10) 同一说话人：音色短语（音高/音质/年龄感 + (Sx)）全段一字不改；发声位（情绪与语速）逐句变化，同一个人的两句台词不许用同一句发声位。',
-    '11) 本场剧本里每句台词的语气位要落到发声位上：剧本写「压着火，一字一顿」，发声位就写成 through his teeth, each syllable short and bitten off 这类可听见的物理描述。',
+    '你是短剧分镜师。保留剧本与视觉风格。把本场转换为可直接生成的分镜。只输出合法 JSON。',
+    '【任务标记：'+SHOTS_MARK+'】', SHOTS_SCHEMA,
+    instructions(brief,true),
+    '确实无参考时，six 改为含 integrated_multimodal_description、overall_soundscape 和 non_diegetic_music 的对象。',
+    '示例是数据结构占位。声音短语保持稳定，按语境写气口、力度和咬字。明确保留视线、轴线、道具状态及持物手。',
   ].join('\n');
 }
 
@@ -463,12 +444,12 @@ export function buildShotsUser({ scene, sceneNo, sceneCount, characters, assets,
   lines.push(str(scene.body));
   lines.push('</scene>');
   lines.push('');
-  lines.push(segmentGuide(planSegments(scene.body)) + narrationGuide(scene.body));
+  lines.push(segmentGuide(planSegments(scene.body)) + narrationGuide(scene.body) + travelGuide(scene.body));
   lines.push('可用参考主体（refs 只能从这里选；名字必须原样复制）：');
   characters.forEach((c) => lines.push('- ' + c.name + '（角色）' + (c.desc ? '：' + c.desc : '')));
   assets.forEach((a) => lines.push('- ' + a.name + '（' + (a.kind === 'scene' ? '场景' : a.kind === 'prop' ? '道具' : '参考') + '）'));
   lines.push('');
-  lines.push('每段的 six.subject_definitions 里，<Subject N> 必须对应 refs 数组的第 N 项（<Picture N>）；正文里也只用 <Subject N> 指代它们。');
+  lines.push('每个 Picture 对应 refs 中的实际位置。Subject 的来源在定义中注明，正文按内容引用。');
   lines.push('现在输出本场分镜 JSON。');
   return lines.join('\n');
 }
@@ -561,12 +542,12 @@ const H3_KEYS = [
 ];
 function normalizeSix(source) {
   const six = {};
-  H3_KEYS.forEach((k) => { six[k] = str(source && source[k]).trim(); });
+  [...H3_KEYS,'integrated_multimodal_description'].forEach((k) => { six[k] = str(source && source[k]).trim(); });
   return six;
 }
 /** 六个大块 → 一条 H3 提示词正文（空块跳过、顺序固定）。 */
 function sixPromptText(six) {
-  return H3_KEYS
+  return (six.integrated_multimodal_description ? ['integrated_multimodal_description','overall_soundscape','non_diegetic_music'] : H3_KEYS)
     .map((k) => ({ k, v: str(six && six[k]).trim() }))
     .filter((x) => x.v)
     .map((x) => x.k + ':\n' + x.v)
@@ -636,7 +617,8 @@ function applyPack(p, episodeId, pack, sceneShots, { aspect }) {
   arr(sceneShots).forEach((group) => {
     arr(group && group.shots).forEach((raw) => {
       const six = normalizeSix(raw && raw.six);
-      if (!six.detailed_description || !six.summary) return;
+      const action=six.detailed_description||six.integrated_multimodal_description;
+      if (!action) return;
       const sceneIndex = Math.max(0, Math.min(sceneIds.length - 1, num(group.scene, 1) - 1));
       const refAssets = [];
       arr(raw && raw.refs).forEach((name) => {
@@ -645,19 +627,23 @@ function applyPack(p, episodeId, pack, sceneShots, { aspect }) {
         const asset = mainSceneImage(p, parent);
         if (asset && refAssets.indexOf(asset) < 0 && refAssets.length < 9) refAssets.push(asset);
       });
-      const voiceIds = [];
-      arr(raw && raw.voices).forEach((name) => {
+      if(refAssets.length!==arr(raw.refs).length) throw Error("参考图缺失、重复或超过9张，请核对主体");
+      const voiceIds = [], voiceSpeakers=[];
+      arr(raw && raw.voices).forEach((name,i) => {
         const asset = p.assets.find((a) => a.kind === 'voice' && a.name === str(name).trim() && a.audioFile);
-        if (asset && voiceIds.indexOf(asset.id) < 0 && voiceIds.length < 3) voiceIds.push(asset.id);
+        if (asset && voiceIds.indexOf(asset.id) < 0 && voiceIds.length < 3) { voiceIds.push(asset.id); voiceSpeakers.push(raw.voiceSpeakers?.[i]); }
       });
-      const narrator = isNarrated(six.detailed_description) && narratorCard(p);
-      if (narrator && !voiceIds.includes(narrator.id) && voiceIds.length < 3) voiceIds.push(narrator.id);
-      shots.push({
+      const narrator = isNarrated(action) && narratorCard(p);
+      if (narrator && !voiceIds.includes(narrator.id)) {
+        if(voiceIds.length>=3) throw Error('旁白音色没有空位，请检查本段音色');
+        voiceIds.push(narrator.id);
+      }
+      shots.push(planFor({...raw,voiceSpeakers,narratorId:narrator?.id},{
         id: uid('sh'),
         no: shots.length + 1,
         sceneId: sceneIds[sceneIndex] || '',
         title: str(raw && raw.title).trim() || ('第' + (shots.length + 1) + '段'),
-        duration: Math.min(11, Math.max(4, num(raw && raw.duration, 8), dialogueFloor(six.detailed_description))),
+        duration: Math.min(11, Math.max(4, num(raw && raw.duration, 8), dialogueFloor(action))),
         aspect: '',
         resolution: SHOT_RESOLUTION_DEFAULT,
         refIds: refAssets.map((a) => a.id),
@@ -670,7 +656,7 @@ function applyPack(p, episodeId, pack, sceneShots, { aspect }) {
         dialogue: '',
         size: '近景',
         camera: '',
-      });
+      }));
     });
   });
   if (!shots.length) throw new Error('模型没有返回可用分镜（six.detailed_description 为空）');
@@ -713,8 +699,7 @@ export async function generateH3(store, { projectId, count, episodeId, askModel,
   const aspect = str(project.brief.aspect) || '9:16';
   const targetDuration = num(project.brief.targetDuration, 60) || 60;
   const scriptSystem = buildScriptSystem(skill);
-  const example = await loadH3Example(skill);
-  const shotsSystem = buildShotsSystem(skill, example);
+  const shotsSystem = buildShotsSystem(skill, null, project.brief);
   let totalShots = 0;
   const doneEpisodes = [];
 
@@ -773,11 +758,15 @@ export async function generateH3(store, { projectId, count, episodeId, askModel,
       };
       const invalid = result => !arr(result?.shots).length || result.shots.length > max ||
         ensureNarration(sceneList[si].body, result.shots, true) ||
-        result.shots.some(shot => segmentIssue(shot?.six?.detailed_description, shot?.duration));
+        ensureTravel(sceneList[si].body, result.shots, true) ||
+        result.shots.some(shot => {
+          const text=sixPromptText(normalizeSix(shot?.six));
+          return !text || segmentIssue(text,shot.duration) || draftIssue(text,arr(shot.refs).length,arr(shot.voices).length,shot.voiceSpeakers);
+        });
       let out = await askJson(askModel, request);
       if (invalid(out)) {
-        out = await askJson(askModel, { ...request, user: request.user + '\n请修正段数或时长：最多' + max + '段，每段最多11秒、36字对白，允许段内切镜。' });
-        if (invalid(out)) throw new Error('第' + (si + 1) + '场段数或时间不符合要求，每段最多11秒');
+        out = await askJson(askModel, { ...request, user: request.user + '\n请核对素材、镜号、发声与字段结构，有图六字段，无图三字段。最多' + max + '段，每段最多11秒、36字对白，允许段内切镜。' });
+        if (invalid(out)) throw new Error('第' + (si + 1) + '场结构、引用或时长不合格，每段最多11秒');
       }
       sceneShots.push({ scene: si + 1, shots: arr(out && out.shots) });
     }

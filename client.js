@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
       promptsDescScript: '写分场剧本时用：剧本里没有这一集的分场时才走这条模板（手工建的项目 / 剧本只写成了散文）——把原文写成「第N场 时间·地点」的分场文本。剧本里已有分场时插件直接照抄剧本、不调模型。可插入 {{screenplay}} 取这一集的剧本正文。',
       promptsDescShots: '拆分镜时用：短场优先一段，段内可切镜，每段总长4-11秒，每段一条 H3 参考提示词。可插入 {{sceneList}} {{sceneIndex}} {{sceneCount}}。',
       promptsDescShotOptimize: '分镜段「AI 优化」用：重写一条参考提示词，只改写法、不换戏、不改台词，保留段内切镜。',
-      promptsDescAsset: '资产库「补提示词」用：先一段通用指令，再按资产类型分开的规则；场景卡补完后会固定建 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90° 垂直正俯上帝视角），「场景机位」这条只作为三张卡共用的补充规则。',
+      promptsDescAsset: '资产库「补提示词」用：先一段通用指令，再按资产类型分开的规则；变体卡会叠加主卡类型那条（道具 / 角色）或「场景机位」那条，再并上母版卡提示词与本卡现有提示词；道具变体按道具卡那张卡的整套版式重画，只换状态。场景卡补完后会固定建 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90° 垂直正俯上帝视角），「场景机位」这条只作为三张卡共用的补充规则。',
       promptsDescStyle: '画风预设：导入小说 / 立项里选画风时用的那一组。选中后写进立项的画风字段，全片生图与视频都按它走。',
       promptsWherePlugin: '插件直接使用',
       promptsWhereAgent: 'agent 写这一阶段前读取',
@@ -339,6 +339,7 @@ window.__ModuleLoader__.load({
       finalTimelineOk: '时间轴对账通过',
       settingsVideo: '视频生成',
       settingsVideoHint: 'MiniMax H3 v2：Base URL 填桥接地址（例如 http://127.0.0.1:8099），模型填 MiniMax-H3，创建走 /v2/video_generation，轮询走 /v2/query/video_generation/{id}，产物从 /v2/files 下载；参考图与参考音色按 content 数组发送，比例按最接近的 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 发送，1080 及以上落 2K。OpenAI 兼容接口：task 走 /videos/generations 轮询，sora 走 /videos + /content；auto 先试 task，接口不支持再试 sora。Base URL 也可以是完整端点（例如 http://127.0.0.1:8189/v1/video/generations），这时直接 POST 它、按 /{id} 轮询，协议选择会被忽略。',
+      settingsVideoSeedHint: '种子留空 / 0 = 每次生成换一个随机种子，同一段点「重生成」才是真的重跑（H3 桥接的模板种子是固定值，不带种子会直接拿到上一次的成片）；填固定值则每次都按它渲染，方便对照。',
       settingsProtocol: '协议',
       settingsProtocolAuto: 'auto（先 task 后 sora）',
       settingsProtocolTask: 'task',
@@ -349,6 +350,8 @@ window.__ModuleLoader__.load({
       settingsSizePhVideo: '720x1280 / 留空按画幅',
       settingsPollSec: '轮询间隔（秒）',
       settingsTimeoutSec: '超时（秒）',
+      settingsSeed: '种子',
+      settingsSeedPh: '留空 / 0 = 每次随机',
       settingsRender: 'ffmpeg 渲染',
       settingsRenderHint: '本机 ffmpeg 负责片段拼接、对白混音、字幕与响度归一。',
       settingsFfmpeg: 'ffmpeg 路径',
@@ -519,9 +522,9 @@ window.__ModuleLoader__.load({
       variantsTitleScene: '「{name}」的角度素材',
       variantsTitleProp: '「{name}」的角度与状态',
       variantsTitleCharacter: '「{name}」的表情与造型',
-      variantsHintScene: '场景标准机位固定 3 张：平视图 → 对向反向平视回望图 → 90° 垂直正俯上帝视角。后一张以前面所有卡为母版，生成顺序不能颠倒；先出场景主图，再按顺序生成。',
-      variantsHintProp: '同一道具的不同角度与状态：表盖合上 / 打开、盒子满 / 空、正面 / 背面、字口或边角特写…每张都是独立的图，不会覆盖主道具图；新建时会把主道具图挂成参考图，写清视角或状态再生成。',
-      variantsHintCharacter: '同一角色的不同表情、服装与角度：喜怒哀乐、正 / 侧 / 背面、日常服 / 戏服、手部或配饰特写…每张都是独立的图，不会覆盖主角色图；新建时会把主角色图挂成参考图，写清表情 / 造型再生成。',
+      variantsHintScene: '场景标准机位固定 3 张：平视图 → 对向反向平视回望图 → 90° 垂直正俯上帝视角。后一张以前面所有卡为母版，生成顺序不能颠倒；先出场景主图，再按顺序生成。手改机位卡上的「AI 补提示词」按「提示词设置 → 资产库 → 场景机位」+ 本卡机位说明 + 现有提示词补全。',
+      variantsHintProp: '同一道具的不同角度与状态：表盖合上 / 打开、盒子满 / 空、正面 / 背面、字口或边角特写…每张都是独立的图，不会覆盖主道具图；新建时会把主道具图挂成参考图，写清视角或状态再生成。「AI 补提示词」按「提示词设置 → 资产库 → 道具」那整套版式（视图、排列、背景、光线）+ 主卡提示词 + 本卡状态重画一张，只换状态、不换东西。',
+      variantsHintCharacter: '同一角色的不同表情、服装与角度：喜怒哀乐、正 / 侧 / 背面、日常服 / 戏服、手部或配饰特写…每张都是独立的图，不会覆盖主角色图；新建时会把主角色图挂成参考图，写清表情 / 造型再生成。「AI 补提示词」按「提示词设置 → 资产库 → 角色」+ 主卡提示词 + 本卡现有提示词补全。',
       variantsNew: '新建变体卡',
       variantsEmptyScene: '还没有标准机位卡。给场景卡「补提示词」会自动建好平视图 / 对向反向平视回望图 / 90° 垂直正俯上帝视角 3 张，并按母版链挂好参考图；也可以手动新建，但生成前要保证母版已有图。',
       variantsEmptyProp: '还没有角度 / 状态卡。新建一张，写清视角或状态（合上 / 打开、满 / 空、正面 / 背面、细节特写）再生成；也可以直接上传现成的照片。',
@@ -693,6 +696,7 @@ window.__ModuleLoader__.load({
       dockNoVideo: '还没有视频',
       dockVideoReady: '成片预览',
       dockDownload: '下载',
+      dockVideoSeed: '种子 ',
 
       shotsTranslate: 'AI 翻译',
       shotsTranslating: '翻译中…',
@@ -821,7 +825,7 @@ window.__ModuleLoader__.load({
       promptsDescScript: 'Only used when the screenplay has no scenes for this episode (hand-made project, or a prose-only screenplay): turn the source into scene blocks. When the screenplay already has scenes, the plugin copies them verbatim and never calls the model. {{screenplay}} carries the episode script.',
       promptsDescShots: 'Use one 4–11 s segment for short scenes. Each segment can include several shots and cuts. {{sceneList}} {{sceneIndex}} {{sceneCount}} are available.',
       promptsDescShotOptimize: 'Used by the shot "AI optimize" button: rewrite one prompt, same story and cuts.',
-      promptsDescAsset: 'Used by "fill prompt" in the asset library: one global instruction plus per-kind rules. A scene card always gets the three standard angle cards (eye-level / reverse looking-back / 90° top-down); "Scene angles" is only the shared extra rule appended to all three.',
+      promptsDescAsset: 'Used by "fill prompt" in the asset library: one global instruction plus per-kind rules. A variant card additionally takes the master card rule (prop / character) or the scene angle rule, plus the master card prompt and the prompt already on the card; a prop variant redraws the master card’s own card format for the new state. A scene card always gets the three standard angle cards (eye-level / reverse looking-back / 90° top-down); "Scene angles" is only the shared extra rule appended to all three.',
       promptsDescStyle: 'Art-style presets: the list behind the Style picker in Import a novel and Brief. The chosen style is written into the brief and governs every image and video generation.',
       promptsWherePlugin: 'used by the plugin',
       promptsWhereAgent: 'read by the agent',
@@ -1157,9 +1161,9 @@ window.__ModuleLoader__.load({
       variantsTitleScene: 'Angle shots · {name}',
       variantsTitleProp: 'Angles & states · {name}',
       variantsTitleCharacter: 'Expressions & looks · {name}',
-      variantsHintScene: 'Three standard scene angles: eye-level view → reverse eye-level looking-back view → 90° vertical top-down god’s-eye view. Each later card uses all earlier cards as masters, so keep the generation order and generate the scene master first.',
-      variantsHintProp: 'Different angles and states of the same prop: lid closed / open, full / empty, front / back, close-up details… Each is its own image and never overwrites the main prop card. New cards use the main prop image as a reference image; describe the angle or state before generating.',
-      variantsHintCharacter: 'Different expressions, outfits and angles of the same character: happy / angry / sad, front / side / back, everyday clothes / costume, hand or accessory close-ups… Each is its own image and never overwrites the main character card. New cards use the main character image as a reference image; describe the expression / look before generating.',
+      variantsHintScene: 'Three standard scene angles: eye-level view → reverse eye-level looking-back view → 90° vertical top-down god’s-eye view. Each later card uses all earlier cards as masters, so keep the generation order and generate the scene master first. AI fill prompt on an angle card follows Prompts → Assets → Scene angles, the card’s own angle note and its current prompt.',
+      variantsHintProp: 'Different angles and states of the same prop: lid closed / open, full / empty, front / back, close-up details… Each is its own image and never overwrites the main prop card. New cards use the main prop image as a reference image; describe the angle or state before generating. AI fill prompt follows Prompts → Assets → Prop as a whole card format (views, layout, background, light) plus the master card prompt, and redraws that card for this state only.',
+      variantsHintCharacter: 'Different expressions, outfits and angles of the same character: happy / angry / sad, front / side / back, everyday clothes / costume, hand or accessory close-ups… Each is its own image and never overwrites the main character card. New cards use the main character image as a reference image; describe the expression / look before generating. AI fill prompt follows Prompts → Assets → Character plus the master card prompt and this card’s own prompt.',
       variantsNew: 'New variant card',
       variantsEmptyScene: 'No standard angle cards yet. “Fill prompt” on the scene card creates the eye-level / reverse looking-back / 90° top-down cards with the master chain already wired; you can also add one manually, but its masters must have images before generating.',
       variantsEmptyProp: 'No angle / state cards yet. Add one, describe the angle or state (closed / open, full / empty, front / back, detail close-up) and generate — or upload an existing photo.',
@@ -1322,6 +1326,7 @@ window.__ModuleLoader__.load({
       dockNoVideo: 'No video yet',
       dockVideoReady: 'Preview',
       dockDownload: 'Download',
+      dockVideoSeed: 'seed ',
 
       shotsTranslate: 'AI translate',
       shotsTranslating: 'Translating…',
@@ -1517,6 +1522,7 @@ window.__ModuleLoader__.load({
       finalTimelineOk: 'Timeline checks pass',
       settingsVideo: 'Video generation',
       settingsVideoHint: 'MiniMax H3 v2: point the Base URL at the bridge (e.g. http://127.0.0.1:8099) and set the model to MiniMax-H3; create posts /v2/video_generation, polling hits /v2/query/video_generation/{id}, and the file is downloaded from /v2/files. Reference images and voice samples travel in the H3 content array, the shot ratio is mapped to the nearest 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9, and 1080+ becomes 2K. OpenAI-compatible: task polls /videos/generations, sora uses /videos + /content; auto tries task first. The Base URL may also be a full endpoint (e.g. http://127.0.0.1:8189/v1/video/generations); then it is POSTed as-is and polled at /{id}, and the protocol choice is ignored.',
+      settingsVideoSeedHint: 'An empty seed / 0 picks a new random seed per run, so regenerating a shot really re-renders it (the H3 bridge template uses a fixed seed, and without one the previous clip comes back). Set a fixed value to reproduce a take.',
       settingsProtocol: 'Protocol',
       settingsProtocolAuto: 'auto (task, then sora)',
       settingsProtocolTask: 'task',
@@ -1527,6 +1533,8 @@ window.__ModuleLoader__.load({
       settingsSizePhVideo: '720x1280 / empty follows the aspect',
       settingsPollSec: 'Poll interval (s)',
       settingsTimeoutSec: 'Timeout (s)',
+      settingsSeed: 'Seed',
+      settingsSeedPh: 'empty / 0 = new seed per run',
       settingsRender: 'ffmpeg render',
       settingsRenderHint: 'Local ffmpeg concatenates clips, mixes dialogue, burns subtitles and normalises loudness.',
       settingsFfmpeg: 'ffmpeg path',
@@ -3185,6 +3193,7 @@ const CSS_DSH = `
     function setShotVoices(shot, ids) {
       shot.voiceIds = uniq(ids).slice(0, MAX_SHOT_VOICES);
       shot.voiceId = shot.voiceIds[0] || '';
+      if(shot.voiceSpeakers) shot.voiceSpeakers=Object.fromEntries(Object.entries(shot.voiceSpeakers).filter(([id])=>shot.voiceIds.includes(id)));
     }
     function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
     function fmt(n) { return String(Math.round(Number(n || 0) * 10) / 10); }
@@ -5159,6 +5168,13 @@ const CSS_DSH = `
           h(Field, { label: T('projectName') },
             h(TextInput, { value: p.name, serif: true, onChange: (v) => mutate((proj) => { proj.name = v; }) }),
           ),
+          h(Field, {label:'创作模式 · H3',hint:'用于新分镜，不改已有作品'},
+            h(Select,{value:p.brief.h3Genre||'drama',onChange:v=>set('h3Genre',v),options:[
+              {value:'drama',label:'剧情短剧'},{value:'product',label:'产品广告'},{value:'storyAd',label:'剧情式商业广告'}
+            ]})),
+          ['product','storyAd'].includes(p.brief.h3Genre) ? h('div',null,
+            [['h3Facts','已确认的产品事实与状态'],['h3Screen','允许上屏的原文'],['h3VoiceOnly','仅用于旁白的文案']].map(([k,label])=>
+              h(Field,{key:k,label},h(TextArea,{rows:2,value:p.brief[k]||'',onChange:v=>set(k,v)})))) : null,
           h(Field, { label: T('briefLogline'), hint: T('briefLoglinePh') },
             h(TextArea, { value: p.brief.logline, rows: 3, placeholder: T('briefLoglinePh'), onChange: (v) => set('logline', v) }),
           ),
@@ -5422,6 +5438,11 @@ const CSS_DSH = `
         if (k === 'kind') a.refId = '';
       });
       return h('div', { className: 'sdp-assetedit' },
+        (asset.kind==='prop'||variantParent?.kind==='prop') ? h(Field,{label:'广告中的参考用途'},
+          h(Select,{value:asset.h3Role||'',onChange:v=>set('h3Role',v),options:[
+            {value:'',label:'按剧本判断'},{value:'appearance',label:'产品外观'},{value:'mechanism',label:'功能与结构'},
+            {value:'state',label:'当前状态'},{value:'closing',label:'结尾构图'}
+          ]})):null,
         h('div', { className: 'sdp-grid3' },
           h(Field, { label: T('namePh') },
             h(TextInput, { value: asset.name, placeholder: T('namePh'), onChange: (v) => set('name', v) }),
@@ -6316,6 +6337,27 @@ const CSS_DSH = `
       );
     }
 
+    function shotEditKey(s) {
+      return JSON.stringify([shotPromptText(s),s.duration,s.aspect,s.resolution,shotRefIds(s),s.spaceRefId,shotVoiceIds(s),s.voiceSpeakers||{}]);
+    }
+    function RequestPreview({data,project,close}) {
+      return h('section',{className:'sdp-translate',style:{padding:'12px',overflowWrap:'anywhere'}},
+        h('div',{className:'sdp-translate-head'},h('b',null,'提交前预览 · '+data.mode+' / '+data.protocol),
+          h(Btn,{tiny:true,onClick:()=>copyText(data.prompt)},T('copy')),h(Btn,{tiny:true,onClick:close},T('close'))),
+        h('div',null,data.duration+' 秒 · '+data.aspect+' · '+data.resolution+' · '+data.prompt.length+' 字符'),
+        data.warnings.map((w,i)=>h('p',{key:i,style:{color:'var(--sdp-warn-label)'}},w)),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px',margin:'10px 0'}},data.pictures.map(pic=>{
+          const a=project.assets.find(x=>x.id===pic.id);
+          return h('div',{key:pic.id,style:{maxWidth:'125px'}},
+            a?.imageFile?h('img',{alt:a.name,src:fileUrl(project.id,a.imageFile),style:{width:'100%',height:'72px',objectFit:'contain'}}):null,
+            h('div',null,'图 '+pic.number+' · '+pic.name),h('small',null,pic.role));
+        })),
+        data.voices.map(v=>h('div',{key:v.id},'Audio '+v.number+' · '+v.name+' → '+(v.speaker||'未指定')+(v.seconds?' · '+v.seconds+'s':''))),
+        data.cuts.map(c=>h('p',{key:c.no},'镜头 '+c.no+' · '+(c.at||0)+' 秒'+(c.entry||c.exit?'　'+c.entry+' → '+c.exit:''))),
+        data.events.map((e,i)=>h('div',{key:i},'镜头 '+e.shot+' · '+(e.id||'未编号')+(e.voiceover?' 画外音':'')+'　'+e.line)),
+        h('div',{className:'sdp-translate-body',style:{whiteSpace:'pre-wrap',maxHeight:'360px',overflow:'auto'}},data.prompt),
+        h('small',null,'显示插件发往接口的正文与附件顺序，不含桥接服务后续处理。'));
+    }
     function ShotCard(props) {
       const { project, ep, shot, index, total } = props;
       // 主区只渲染选中的这一段；切换段时按 key 重新挂载。
@@ -6326,6 +6368,20 @@ const CSS_DSH = `
       const [translating, setTranslating] = useState(false);
       // 「AI 优化」：和翻译一样只出预览，点「应用」才写回 videoPrompt（0.31）。
       const [optimized, setOptimized] = useState('');
+      const [changes,setChanges]=useState([]);
+      const [preview,setPreview]=useState(null);
+      const [checking,setChecking]=useState(false);
+      const editKey=shotEditKey(shot);
+      const requestKey=JSON.stringify([editKey,project.brief.aspect,project.bible.styleAnchor,S.settings?.video?.protocol,project.assets.map(a=>[a.id,a.imageFile,a.audioFile,a.h3Role,a.name])]);
+      const checkRequest=async()=>{
+        setChecking(true);
+        try{
+          await flush();
+          const data=await api('previewShotRequest',{projectId:project.id,episodeId:ep.id,shotId:shot.id});
+          setPreview({key:requestKey,data});
+        }catch(e){setPreview(null);toast(String(e.message||e));}
+        finally{setChecking(false);}
+      };
       const [optimizedFor, setOptimizedFor] = useState('');
       const [optimizing, setOptimizing] = useState(false);
       // 切到别的段 / 关掉面板时把参考图浮层收掉，不要留在下一次切回来时又自己弹出来。
@@ -6354,7 +6410,7 @@ const CSS_DSH = `
       const activeText = promptText;
       const voiced = /<d>[\s\S]*?<\/d>/i.test(promptText);
       const stale = !!translated && (translatedFor !== activeText || translatedTarget !== transTarget);
-      const optStale = !!optimized && optimizedFor !== activeText;
+      const optStale = !!optimized && optimizedFor !== editKey;
       const shotIn = (p) => {
         const e = p.episodes.find((x) => x.id === ep.id);
         return e ? e.shots.find((y) => y.id === shot.id) || null : null;
@@ -6453,9 +6509,11 @@ const CSS_DSH = `
         if (!text) { toast(T('shotsOptimizeEmpty')); return; }
         setOptimizing(true);
         try {
+          await flush();
           const r = await api('optimizePrompt', { text, projectId: project.id, episodeId: ep.id, shotId: shot.id });
           setOptimized(str(r.text));
-          setOptimizedFor(text);
+          setOptimizedFor(editKey);
+          setChanges(r.changes||[]);
         } catch (e) {
           toast(String((e && e.message) || e));
         } finally {
@@ -6463,11 +6521,12 @@ const CSS_DSH = `
         }
       };
       const applyOptimized = () => {
+        if(optStale){toast(T('shotsOptimizeStale'));return;}
         const text = optimized.trim();
         if (!text) return;
         mutate((p) => {
           const s = shotIn(p);
-          if (s) s.videoPrompt = text;
+          if (s && shotEditKey(s)===optimizedFor) s.videoPrompt = text;
         });
         setOptimized('');
         setOptimizedFor('');
@@ -6534,6 +6593,16 @@ const CSS_DSH = `
                 if (s) s.videoPrompt = v;
               }),
             }),
+            h('div',{style:{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px',margin:'8px 0'}},
+              h(Btn,{tiny:true,onClick:checkRequest,disabled:checking||!activeText.trim()},checking?'核对附件中…':'预览最终请求'),
+              voiced ? voiceIds.map(id=>{
+                const a=voiceAssets.find(v=>v.id===id);
+                const ids=[...new Set(activeText.match(/\bS[1-9]\d*\b/g)||[])];
+                return h('label',{key:id},a?.name||'音色',h(Select,{value:shot.voiceSpeakers?.[id]||'',options:[{value:'',label:'按发声顺序'},...ids.map(v=>({value:v,label:v}))],
+                  onChange:v=>set('voiceSpeakers',{...shot.voiceSpeakers,[id]:v})}));
+              }):null),
+            preview ? (preview.key===requestKey?h(RequestPreview,{data:preview.data,project,close:()=>setPreview(null)}):
+              h('small',null,'正文或引用已变更，请重新预览。')):null,
             h('div', { className: 'sdp-translate-bar' },
               h('div', { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '5px' } },
                 h(Btn, {
@@ -6587,14 +6656,22 @@ const CSS_DSH = `
                 }, T('copy')),
                 h('button', {
                   type: 'button', className: 'sdp-translate-apply',
-                  onClick: applyOptimized,
+                  onClick: applyOptimized, disabled:optStale,
                 }, T('shotsOptimizeApply')),
                 h('button', {
                   type: 'button', className: 'sdp-translate-x', title: T('close'),
                   onClick: () => { setOptimized(''); setOptimizedFor(''); },
                 }, '×'),
               ),
-              h('div', { className: 'sdp-translate-body' }, optimized),
+              changes.length ? changes.slice().reverse().map(c=>h('div',{key:c.shotId,style:{padding:'8px',whiteSpace:'pre-wrap'}},
+                h('b',null,'镜头 '+c.shotId),h('div',{style:{opacity:0.7}},'原　'+c.before),h('div',null,'改　'+c.after),
+                h(Btn,{tiny:true,disabled:optStale,onClick:()=>{
+                  const body=layoutPrompt(activeText,0);
+                  if(body.slice(c.start,c.start+c.before.length)!==c.before) return toast(T('shotsOptimizeStale'));
+                  const next=body.slice(0,c.start)+c.after+body.slice(c.start+c.before.length);
+                  mutate(p=>{const t=shotIn(p);if(t && shotEditKey(t)===optimizedFor)t.videoPrompt=layoutPrompt(next,space?allRefs.indexOf(space.id)+1:0);});
+                  setOptimized('');setOptimizedFor('');
+                }},'仅应用此镜'))) : h('div',{className:'sdp-translate-body'},optimized),
             ) : null,
           ),
           h(Field, {
@@ -6756,7 +6833,7 @@ const CSS_DSH = `
             'Speech needs about ' + need + ' s, currently ' + duration + ' s. ' + (need > 11 ? 'Split this shot' : 'Extend this shot'));
         if (units && !voices.length) add('有台词，未绑定参考音色', 'Dialogue without a reference voice');
         const speakers = new Set(text.match(/\(S\d+\)/gi) || []);
-        if (voices.length && speakers.size > voices.length) add('说话人数量多于参考音色', 'More speakers than voices');
+        if (voices.length && speakers.size > voices.length && !voices.every(id=>s.voiceSpeakers?.[id])) add('说话人数量多于参考音色', 'More speakers than voices');
         const visual = text.replace(/<d>[\s\S]*?<\/d>/gi, '');
         for (const a of assets.values()) {
           if (a.kind === 'character' && a.name && a.name.length > 1 && visual.includes(a.name) && !linked.has(a.id))
@@ -6975,7 +7052,8 @@ const CSS_DSH = `
             ? h('div', { className: 'sdp-shotvideo-player' },
               h('video', { className: 'sdp-shotvideo-video', controls: true, preload: 'metadata', src: videoUrl }),
               h('div', { className: 'sdp-shotvideo-bar2' },
-                h('span', null, T('dockVideoReady')),
+                h('span', null, T('dockVideoReady')
+                  + (shot.videoSeed ? ' · ' + T('dockVideoSeed') + shot.videoSeed : '')),
                 h('a', {
                   className: 'sdp-shotvideo-download', href: videoUrl,
                   download: String(shot.title || ('shot-' + (index + 1))).replace(/[\\/:*?"<>|]+/g, '-') + '.mp4',
@@ -7061,6 +7139,8 @@ const CSS_DSH = `
         const s = ep.shots.find((x) => x.id === shotId);
         const source = shotPromptText(s);
         if (!source) return '';
+        const key=shotEditKey(s);
+        await flush();
         const r = await api('optimizePrompt', {
           text: source, projectId: project.id, episodeId: ep.id, shotId,
         });
@@ -7070,7 +7150,8 @@ const CSS_DSH = `
         mutate((p) => {
           const e = p.episodes.find((x) => x.id === ep.id);
           const t = e && e.shots.find((y) => y.id === shotId);
-          if (t && shotPromptText(t) === source) t.videoPrompt = out;
+          if (t && shotEditKey(t) === key) t.videoPrompt = out;
+          else throw Error(T('shotsOptimizeStale'));
         });
         return out;
       };
@@ -7318,7 +7399,7 @@ const CSS_DSH = `
       useEffect(() => {
         api('settingsGet').then((r) => {
           const next = JSON.parse(JSON.stringify(r.settings || {}));
-          next.video = next.video || { baseUrl: '', model: '', keySet: false, protocol: 'auto', size: '', pollSec: 5, timeoutSec: 900 };
+          next.video = next.video || { baseUrl: '', model: '', keySet: false, protocol: 'auto', size: '', pollSec: 5, timeoutSec: 900, seed: 0 };
           next.render = next.render || {
             ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', height: 720, fps: 25, loudness: -14,
             burnSubtitles: false, fontName: 'Noto Sans CJK SC', fontsDir: '/system/fonts',
@@ -7416,8 +7497,14 @@ const CSS_DSH = `
           h('label', null, T('settingsPollSec')),
           h(TextInput, { type: 'number', min: 1, step: 1, value: form.video.pollSec, onChange: (v) => setSec('video', 'pollSec', num(v, 5)) }),
           h('label', null, T('settingsTimeoutSec')),
-          h(TextInput, { type: 'number', min: 30, step: 30, value: form.video.timeoutSec, onChange: (v) => setSec('video', 'timeoutSec', num(v, 900)) })],
-          T('settingsVideoHint')),
+          h(TextInput, { type: 'number', min: 30, step: 30, value: form.video.timeoutSec, onChange: (v) => setSec('video', 'timeoutSec', num(v, 900)) }),
+          h('label', null, T('settingsSeed')),
+          h(TextInput, {
+            type: 'number', min: 0, step: 1, value: form.video.seed || '',
+            placeholder: T('settingsSeedPh'),
+            onChange: (v) => setSec('video', 'seed', Math.max(0, Math.floor(num(v, 0)))),
+          })],
+          T('settingsVideoHint') + ' ' + T('settingsVideoSeedHint')),
         h('div', { className: 'sdp-settings-sec' },
           h('h4', null, T('settingsRender')),
           h('div', { className: 'sdp-setting-grid' },
@@ -7677,6 +7764,12 @@ const CSS_DSH = `
                     }, '{{' + v + '}}')),
                   )
                   : null,
+                ['shots','shotOptimize'].includes(activeKey)?h('div',{style:{padding:'10px 0',lineHeight:1.6}},
+                  h('b',null,'H3 共用规则 · 199b7d0'),
+                  h('div',null,'参考生成六字段，纯文本三字段。4–11 秒，段内可切镜。图片按挂载顺序，音色按发声人绑定。'),
+                  h('small',null,activeKey==='shots'?'本页编辑镜头和表演偏好，项目创作模式在立项页设置。':'结构化分镜仅改镜头行，保留时间、台词和引用。普通旧稿使用全文审核。'),
+                  /(?:一段只能一个镜头|每段最多一句|不切镜|4[-–]15 秒|at most 220 words|不超过 220 词)/i.test(text)?
+                    h('p',{style:{color:'var(--sdp-warn-label)'}},'自定义模板可能与段长、多镜头或对白规则冲突，请核对。'):null):null,
                 h(TextArea, {
                   inputRef: taRef, value: text, rows: 15,
                   placeholder: T('promptsEmptyHint'),
@@ -8787,7 +8880,7 @@ const CSS_DSH = `
             Page, PanelRoot, ScreenplayStage, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
             StageHead, Rail, checkStage, demoProject, currentEpisode, S, replaceProject, emit,
             episodePlan, speechText, refreshJobs, assetBatchPlan, shotPromptText,
-            shotOptimizeQueue, shotReview, ReviewPanel, spaceChoices, SpaceChoice, layoutPrompt,
+            shotEditKey, RequestPreview, shotOptimizeQueue, shotReview, ReviewPanel, spaceChoices, SpaceChoice, layoutPrompt,
             runOptimizeAll,
             assetCodeMap, topAssets, libraryAssets, cardVariants, addVariantCard, isVariantAsset,
             refGroup, nextRefIds, refAssetLabel, RefVariantPicker,

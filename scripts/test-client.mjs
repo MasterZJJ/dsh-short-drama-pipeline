@@ -766,6 +766,11 @@ shot0Read.refIds = [freshSceneVar.id];
 api.S.stage = 'shots';
 api.S.episodeId = demo.episodes[0].id;
 const shotVarRef = render('shot variant ref');
+// 0.49.2：成片区标出这段视频用的种子——「重生成」真的换了一次渲染的凭据。
+demo.episodes[0].shots[0].videoSeed = 123456;
+const shotSeedRail = render('shot video seed');
+if (!shotSeedRail.includes('种子 123456')) throw new Error('video rail must show the seed of this take');
+delete demo.episodes[0].shots[0].videoSeed;
 if (!shotVarRef.includes('has-var') || !shotVarRef.includes('is-var')) throw new Error('subject chip with a variant must be marked');
 if (!shotVarRef.includes('出租屋玄关 · 角度 3')) throw new Error('variant card must be pickable as a shot reference');
 if (!shotVarRef.includes('sdp-refchip-caret')) throw new Error('subject chip must advertise its variant list');
@@ -1783,3 +1788,15 @@ console.log('VISIBLE GUIDE OK');
 
 assertQC.equal(api.shotReview(qcProject,{shots:[{...qcGood,duration:11}]},'all',false).rows.length,0);
 assertQC.equal(api.shotReview(qcProject,{shots:[{...qcGood,duration:12}]},'all',false).rows.length,1);
+
+const auditShot={videoPrompt:'[Shot 1] A',refIds:['one','two'],voiceIds:['v'],duration:8};
+for(const diff of [{refIds:['two','one']},{duration:9},{voiceSpeakers:{v:'S2'}},{videoPrompt:'edited'}]){
+  if(api.shotEditKey(auditShot)===api.shotEditKey({...auditShot,...diff})) throw Error('stale edit key');
+}
+const previewHtml=renderToString(React.createElement(api.RequestPreview,{project:{assets:[]},close:()=>{},data:{
+  mode:'Ref2VA',protocol:'h3',duration:8,aspect:'9:16',resolution:'768P',prompt:'[Shot 1] first',
+  pictures:[{id:'a',number:1,name:'街区',role:'layout only'}],warnings:[],voices:[{id:'b',number:1,name:'旁白',speaker:'S2'}],
+  cuts:[{no:1,entry:'右侧',exit:'向左'}],events:[{id:'S2',shot:1,voiceover:true,line:'举起手机。'}]
+}}));
+for(const label of ['街区','Audio 1','S2','右侧','向左','举起手机。','Ref2VA']) if(!previewHtml.includes(label))throw Error('preview missing '+label);
+console.log('REQUEST PREVIEW OK');

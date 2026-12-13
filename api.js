@@ -50,7 +50,19 @@ function section(settings, name) {
     protocol: String(s.protocol || 'auto').trim(),
     pollSec: Number(s.pollSec) > 0 ? Number(s.pollSec) : 5,
     timeoutSec: Number(s.timeoutSec) > 0 ? Number(s.timeoutSec) : 900,
+    seed: Number(s.seed) > 0 ? Math.floor(Number(s.seed)) : 0,
   };
+}
+
+// 视频请求的种子。留空 / 0 = 每次换一个随机值。
+// H3 桥接的工作流模板里 SEED 是一个固定值（节点 400），请求里不带种子时每一段的
+// 「重生成」发出去的都是逐字节相同的请求，服务端（ComfyUI 侧）直接回上一次的成片：
+// 几秒钟就「完成」、文件一模一样，看起来就像「点了重生成但没有真的重跑」。
+// 每次换种子，重生成才是一次真正的新渲染；接口设置里填了固定值则照用（方便对照 / 复现）。
+export function videoSeed(v) {
+  const fixed = Math.floor(Number(v && v.seed));
+  if (Number.isFinite(fixed) && fixed > 0) return fixed;
+  return Math.floor(Math.random() * 0x7ffffffd) + 1;
 }
 
 export function imageSizeForAspect(aspect, override) {
@@ -177,7 +189,9 @@ export function buildFillPrompt(opts) {
   return buildAssetPrompt(Object.assign({ settings: null }, opts)).system;
 }
 
-export async function fillPrompt(settings, { kind, name, desc, styleAnchor, projectName, imageBuffer, imageMime, draft }) {
+export async function fillPrompt(settings, {
+  kind, name, desc, styleAnchor, projectName, imageBuffer, imageMime, draft, parent, h3Role,
+}) {
   const v = section(settings, 'vision');
   const img = section(settings, 'image');
   const baseUrl = v.baseUrl || img.baseUrl;
@@ -186,10 +200,12 @@ export async function fillPrompt(settings, { kind, name, desc, styleAnchor, proj
   if (!baseUrl || !model) throw new Error('识图/文本补全接口未配置：请在「设置 → 识图」填写 Base URL 与模型（可与生图同一 base）');
   const url = joinApi(baseUrl, '/chat/completions');
   const hasImage = !!(imageBuffer && imageBuffer.length);
-  const system = buildAssetPrompt({ settings, kind, name, desc, styleAnchor, projectName, hasImage, draft }).system;
+  const system = buildAssetPrompt({
+    settings, kind, name, desc, styleAnchor, projectName, hasImage, draft, parent, h3Role,
+  }).system;
   const userText = hasImage
-    ? '请根据这张参考图，按规则写出提示词。'
-    : '请根据设定集描述，按规则写出提示词。';
+    ? (parent ? '请根据这张参考图（以及下面母版卡的信息），按规则写出这张卡完整的提示词。' : '请根据这张参考图，按规则写出提示词。')
+    : (parent ? '请根据设定集描述与母版卡的信息，按规则写出这张卡完整的提示词。' : '请根据设定集描述，按规则写出提示词。');
   let userContent = userText;
   if (hasImage) {
     const dataUrl = 'data:' + (imageMime || 'image/png') + ';base64,' + Buffer.from(imageBuffer).toString('base64');
@@ -497,6 +513,7 @@ async function runTaskVideo(v, opts) {
 
 async function runSoraVideo(v, opts) {
   if (Number(soraSeconds(opts.duration)) > 11) throw new Error('Sora 会将此时长扩展到12秒，请改为8秒以内或切换视频接口');
+  if (opts.referenceImages?.length > 1 || opts.referenceAudios?.length) throw Error('Sora 不支持多图或音色，已停止回退');
   const route = opts.route || videoRoute(v.baseUrl, 'sora');
   const baseUrl = v.baseUrl;
   const refs = Array.isArray(opts.referenceImages) ? opts.referenceImages.filter(Boolean) : [];
@@ -552,6 +569,9 @@ async function runSoraVideo(v, opts) {
  * 分镜里的 2:3 / 3:2 这类比例 H3 没有，按最接近的一档走；1080 及以上落到 2K。
  */
 async function runH3Video(v, opts) {
+  if (opts.referenceAudios?.length && !opts.referenceImages?.length) throw Error('H3 桥接不支持单独音色');
+  if (opts.referenceImages?.length > 9 || opts.referenceAudios?.length > 3) throw Error('H3 最多9图、3个音色');
+  if (opts.duration < 4 || opts.duration > 11) throw Error('H3 每段须为4–11秒');
   const route = opts.route || videoRoute(v.baseUrl, 'h3');
   const refs = Array.isArray(opts.referenceImages) ? opts.referenceImages.filter(Boolean).slice(0, MAX_REF_IMAGES) : [];
   const auds = Array.isArray(opts.referenceAudios) ? opts.referenceAudios.filter(Boolean).slice(0, 3) : [];
@@ -561,13 +581,15 @@ async function runH3Video(v, opts) {
   if (refs.length) {
     for (const url of auds) content.push({ type: 'audio_url', audio_url: { url }, role: 'reference_audio' });
   }
+  const seed = videoSeed(v);
   const body = {
     model: v.model || 'MiniMax-H3',
     content,
     resolution: h3Resolution(opts.resolution, v.size),
-    duration: Math.max(1, Math.min(20, Math.round(Number(opts.duration) || 8))),
+    duration: Math.round(opts.duration),
     ratio: h3Ratio(opts.aspect),
     generate_audio: true,
+    seed,
   };
   // 尺寸栏写 "WxH" = 直接指定第一阶段尺寸（H3 扩展字段）；写 768P / 2K 走 resolution。
   const size = String(v.size || '').trim();
@@ -580,20 +602,20 @@ async function runH3Video(v, opts) {
     throw new Error('视频生成失败：' + (json.base_resp.status_msg || ('base_resp ' + json.base_resp.status_code)));
   }
   const b64 = pickB64(json);
-  if (b64) return { buffer: Buffer.from(b64, 'base64'), mime: 'video/mp4' };
+  if (b64) return { buffer: Buffer.from(b64, 'base64'), mime: 'video/mp4', seed };
   const id = pickTaskId(json);
   if (!id) throw new Error('MiniMax H3 接口没有返回 task_id：' + JSON.stringify(json).slice(0, 300));
   const done = await pollVideo(v, { id, route, apiKey: v.apiKey, label: '视频生成', onProgress: opts.onProgress });
   const doneB64 = pickB64(done);
-  if (doneB64) return { buffer: Buffer.from(doneB64, 'base64'), mime: 'video/mp4' };
+  if (doneB64) return { buffer: Buffer.from(doneB64, 'base64'), mime: 'video/mp4', seed };
   const url = pickVideoUrl(done);
-  if (url) return fetchVideoBytes(v.baseUrl, url, v.apiKey);
+  if (url) return { ...(await fetchVideoBytes(v.baseUrl, url, v.apiKey)), seed };
   // 没给 content.url 时按任务 id 直接取 /v2/files/<id>.mp4。
   let res;
   try { res = await fetch(route.contentUrl(id), { headers: authOnly(v.apiKey) }); } catch { res = null; }
   if (res && res.ok) {
     const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length) return { buffer, mime: res.headers.get('content-type') || 'video/mp4' };
+    if (buffer.length) return { buffer, mime: res.headers.get('content-type') || 'video/mp4', seed };
   }
   throw new Error('MiniMax H3 任务完成（' + id + '），但没有可下载的视频');
 }

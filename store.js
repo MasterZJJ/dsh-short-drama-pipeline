@@ -122,7 +122,7 @@ const DEFAULT_SETTINGS = {
   vision: { baseUrl: '', apiKey: '', model: '' },
   video: {
     baseUrl: '', apiKey: '', model: '', protocol: 'auto', size: '',
-    pollSec: 5, timeoutSec: 900,
+    pollSec: 5, timeoutSec: 900, seed: 0,
   },
   render: {
     ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', height: 720, fps: 25,
@@ -140,7 +140,7 @@ const SETTINGS_SPEC = {
   image: { text: ['baseUrl', 'model', 'size'], num: [], bool: [] },
   tts: { text: ['baseUrl', 'model', 'voice', 'format'], num: [], bool: [] },
   vision: { text: ['baseUrl', 'model'], num: [], bool: [] },
-  video: { text: ['baseUrl', 'model', 'protocol', 'size'], num: ['pollSec', 'timeoutSec'], bool: [] },
+  video: { text: ['baseUrl', 'model', 'protocol', 'size'], num: ['pollSec', 'timeoutSec', 'seed'], bool: [] },
   render: {
     text: ['ffmpeg', 'ffprobe', 'fontName', 'fontsDir'],
     num: ['height', 'fps', 'loudness'], bool: ['burnSubtitles'],
@@ -309,7 +309,11 @@ function normalizeShot(x, i, project) {
       voiceIds = migrated.voiceIds;
     }
   }
+  const speakers = Object.fromEntries(voiceIds.filter(id=>/^S[1-9]\d*$/.test(x?.voiceSpeakers?.[id])).map(id=>[id,x.voiceSpeakers[id]]));
+  const plan=x?.promptPlan;
   const shot = {
+    ...(Object.keys(speakers).length ? {voiceSpeakers:speakers} : {}),
+    ...(plan?.schemaVersion===1 && Array.isArray(plan.handoffs) ? {promptPlan:{schemaVersion:1,source:str(plan.source),handoffs:plan.handoffs.slice(0,32).map(c=>({entry:str(c?.entry).slice(0,200),exit:str(c?.exit).slice(0,200)}))}} : {}),
     id: str(x && x.id) || uid('sh'),
     no: i + 1,
     sceneId: str(x && x.sceneId),
@@ -332,6 +336,8 @@ function normalizeShot(x, i, project) {
     videoError: str(x && x.videoError),
     videoDuration: clamp(num(x && x.videoDuration, 0), 0, 600),
     videoAt: num(x && x.videoAt, 0),
+    // 这段视频用的种子：留作「同一条提示词再拍一次」的复现凭据（0 = 旧数据 / 未知）。
+    videoSeed: clamp(Math.floor(num(x && x.videoSeed, 0)), 0, 2147483647),
     audioFile: str(x && x.audioFile),
     audioMime: str(x && x.audioMime),
     audioSeconds: clamp(num(x && x.audioSeconds, 0), 0, 600),
@@ -363,6 +369,7 @@ function normalizeAsset(x, project) {
     : null;
   return {
     id: str(x && x.id) || uid('as'),
+    ...(['appearance','mechanism','state','closing'].includes(x?.h3Role) ? {h3Role:x.h3Role} : {}),
     kind,
     name: str(x && x.name),
     // 变体卡的机位 / 状态说明（0.35）：主卡一般留空，补提示词时 desc 会当上下文传给模型。
@@ -449,6 +456,8 @@ export function normalizeProject(raw) {
     id: validId(src.id) ? str(src.id) : uid('pr'),
     name: str(src.name) || '未命名短剧',
     brief: {
+      ...(['product','storyAd'].includes(src.brief?.h3Genre) ? {h3Genre:src.brief.h3Genre} : {}),
+      ...Object.fromEntries(['h3Facts','h3Screen','h3VoiceOnly'].filter(k=>src.brief?.[k]).map(k=>[k,str(src.brief[k]).slice(0,2000)])),
       logline: str(src.brief && src.brief.logline),
       genre: str(src.brief && src.brief.genre),
       audience: str(src.brief && src.brief.audience),
@@ -1194,6 +1203,7 @@ export function createStore(root) {
         let v = num(incoming[f], num(next[k][f], 0));
         if (k === 'video' && f === 'pollSec') v = clamp(v, 1, 60);
         if (k === 'video' && f === 'timeoutSec') v = clamp(v, 30, 3600);
+        if (k === 'video' && f === 'seed') v = clamp(Math.floor(v), 0, 2147483647);
         if (k === 'render' && f === 'height') v = clamp(v, 240, 2160);
         if (k === 'render' && f === 'fps') v = clamp(v, 12, 60);
         if (k === 'render' && f === 'loudness') v = clamp(v, -40, -5);

@@ -103,10 +103,10 @@ export const BUILTIN_PROMPTS = {
     '规则：',
     '- 一段对应一次视频生成，可包含多个镜头；同场换景别、反打、特写可在段内切镜。',
     '- 每段 4-11 秒，短场只出一段。超时才按动作或对白停顿拆段。',
-    '- videoPrompt 就是提示词正文：参考图按顺序写成 <Picture N>（N = refs 里的「图N」顺序），参考音色写成 <Audio N>。',
+    '- videoPrompt 就是提示词正文：参考图按顺序写成 <Picture N>（N = refs 里的「图N」顺序），voices 按首次发声顺序列音色卡编号，含旁白。音色由程序挂载，正文不写 <Audio N>。',
     '- videoPrompt 里写清景别 / 机位高度与角度 / 运镜 / 光位 / 主体动作 / 环境声；台词写在 <d>[Chinese] 台词</d> 里，并且和 refs、voices 对得上。',
     '- 全片画风（视觉总锚）是「{{styleAnchor}}」：每段的色调、光线与质感都要服从它，不要一段一个风格。',
-    '- 不写「六字段」小标题、不写解释、不写 markdown；不需要的参考图就不要写 <Picture N>。',
+    '- 使用参考素材时 videoPrompt 内依次使用六个独立标题行：subject_definitions:、summary:、retention_analysis:、detailed_description:、overall_soundscape:、non_diegetic_music:。正文英文，中文台词保留原文。镜头和画外旁白写入当前模式的动作描述字段，声场只写环境声与拟音。无配乐写 N/A。',
     '已知：本集 {{episodeTitle}}；本集分场清单：{{sceneList}}；当前是第 {{sceneIndex}}/{{sceneCount}} 场 {{sceneHeading}}：{{sceneBody}}；画幅 {{aspect}}；可用素材 {{assets}}；可用音色 {{voices}}。',
   ].join('\n'),
 
@@ -114,13 +114,13 @@ export const BUILTIN_PROMPTS = {
     'You are a senior shot-prompt editor for MiniMax H3 reference-image video generation.',
     'Rewrite the prompt the user gives you so that it shoots better. Keep every fact: same subjects, same action, same space, same light, same dialogue, same <Picture N> / <Subject N> / <Audio N> mapping, same language as the original.',
     'Rules:',
-    '- Camera first: framing, height and angle, lens, movement, duration. Then blocking, then light, then props, then sound.',
+    '- Edit locally within each existing shot. Preserve framing, camera movement, lighting, blocking and sound.',
     '- Make each action physically visible. Preserve the existing cuts and numbered shots in each segment.',
-    '- Keep cut times increasing and within the segment duration (maximum 11 seconds).',
+    '- Copy every timestamp exactly, in its original shot. Keep the same shot count and duration.',
     '- Keep dialogue inside <d>[Chinese] ...</d>: do not translate it, do not add lines the user did not write.',
     '- Do not add characters, props, locations or story beats. Do not introduce <Picture N> or <Audio N> the original did not use.',
-    '- Keep the original line structure; one paragraph is fine. At most {{maxWords}} words.',
-    'Output only the rewritten prompt text. No quotes, no markdown fence, no explanation.',
+    '- Keep all original field headings, line breaks and shot boundaries. Preserve plain text as plain text. Remove only redundant wording.',
+    'Use the requested editing mode. No markdown fence or commentary.',
     'Shot: {{title}} · {{duration}}s · {{aspect}} · 参考图 {{refs}} 张 · 音色 {{voices}} 个',
   ].join('\n'),
 
@@ -265,7 +265,8 @@ export const PROMPT_VARS = {
   assetSceneAngle: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetProp: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
   assetStoryboard: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
-  assetVariant: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
+  // 变体卡（0.49.1）额外能引主卡：{{masterName}} / {{masterKind}} / {{masterPrompt}}。
+  assetVariant: ['name', 'desc', 'styleAnchor', 'projectName', 'draft', 'masterName', 'masterKind', 'masterPrompt'],
   assetVoice: ['name', 'desc', 'projectName', 'draft'],
   assetOther: ['name', 'desc', 'styleAnchor', 'projectName', 'draft'],
 };
@@ -381,35 +382,128 @@ export function renderTemplate(text, vars) {
   });
 }
 
-/** 资产补词用的两段提示词：system = 通用指令 + 分类型规则 + 上下文行，user = 一句要求。 */
+/**
+ * 变体卡（0.49.1）沿用哪条「主卡类型」的规则：
+ * 道具 / 角色直接用主卡那条（材质、磨损、尺寸、关键特征、同一张脸 / 同一套衣服都在那里写死）；
+ * 场景不走主卡那条——`assetScene` 钉死了 45° 俯角，和「这是另一台相机」的变体天然打架，
+ * 场景变体用 `assetSceneAngle`（本来就是给机位卡写的补充规则）。
+ */
+export function masterRuleKey(kind) {
+  const k = str(kind);
+  if (k === 'prop') return 'assetProp';
+  if (k === 'character') return 'assetCharacter';
+  return '';
+}
+
+/** 广告里的参考用途（道具 / 道具变体上的 h3Role）。 */
+const REFERENCE_USE_LABEL = {
+  appearance: 'product appearance',
+  mechanism: 'function and structure',
+  state: 'current state',
+  closing: 'closing composition',
+};
+
+/**
+ * 资产补词用的两段提示词：system = 通用指令 + 分类型规则 + 上下文行，user = 一句要求。
+ *
+ * 变体卡（0.49.1）：`parent` 传主卡 { kind, name, prompt, desc }。
+ * 这时规则由两段拼成——主卡类型那条（道具 / 角色）+ 变体那条（这一张改了什么），
+ * 上下文里再带上母版卡的提示词与本卡的状态说明，这样补出来的是「同一个东西的另一面」，
+ * 而不是一张跟主卡无关的新图；本卡已有的提示词按原样带进去，只补缺的部分。
+ */
 export function buildAssetPrompt({
-  settings, kind, name, desc, styleAnchor, projectName, hasImage, draft,
+  settings, kind, name, desc, styleAnchor, projectName, hasImage, draft, parent, h3Role,
 }) {
   const key = assetPromptKey(kind);
   const head = promptFor(settings, 'assetSystem');
   const rule = promptFor(settings, key);
+  const isVariant = str(kind) === 'variant' || str(kind) === 'angle';
+  const p = isVariant && parent && typeof parent === 'object' ? parent : null;
+  const parentKind = p ? str(p.kind) : '';
+  const masterName = p ? (str(p.name) || 'master card') : '';
+  const masterPrompt = p ? str(p.prompt).trim().slice(0, 1600) : '';
+  const masterDesc = p ? str(p.desc).trim().slice(0, 1200) : '';
   const vars = {
     name: name || '未命名', desc: str(desc), styleAnchor: str(styleAnchor),
     projectName: str(projectName), draft: str(draft), kind: str(kind),
+    masterName, masterKind: parentKind, masterPrompt,
   };
   const isVoice = str(kind) === 'voice';
+  // 主卡规则按主卡自己的名字渲染：它描述的是母版那张卡，不是这张变体。
+  const masterKey = p ? masterRuleKey(parentKind) : '';
+  const masterRule = masterKey
+    ? renderTemplate(promptFor(settings, masterKey), {
+      ...vars, name: masterName, desc: masterDesc, draft: '',
+    })
+    : '';
+  const customVariantRule = customPrompt(settings, 'assetVariant');
+  const angleRule = p && parentKind === 'scene' ? sceneAngleRule(settings) : '';
+  // 变体卡按主卡类型写「看得见什么」：道具写形状材质、角色写脸和衣服、场景写布局家具。
+  const subjectKind = p ? parentKind : str(kind);
+  const subjectWord = subjectKind === 'character' ? 'the subject'
+    : subjectKind === 'scene' ? 'the space' : 'the object';
+  const visibleBits = subjectKind === 'character' ? 'face, hair, build, wardrobe, materials, light and background'
+    : subjectKind === 'scene' ? 'layout, furniture, materials, colour, light and background'
+      : 'shape, materials, colour, wear, scale, light and background';
+  const masterFixes = subjectKind === 'character' ? 'identity, face, hair, build, wardrobe, light'
+    : subjectKind === 'scene' ? 'layout, furniture, materials, colour, light'
+      : 'identity, materials, colour, wear, scale';
+  // 道具变体（0.49.3）：道具卡的规范是一整套版式（视图、排列、背景、光线、写法），
+  // 「同一件东西的另一状态」应当沿用同一套版式重画，而不是退化成一张单视角产品照。
+  // 角色 / 场景变体仍是一张图一个变化（表情 / 机位本身就是单张）。
+  const sheetVariant = !!p && parentKind === 'prop';
   const lines = [
     renderTemplate(head, vars),
     isVoice ? 'Write the card in Chinese; it is read by TTS, not by an image model.' : 'Use English for image prompts.',
+    masterRule
+      ? (sheetVariant
+        ? 'Rule for the master card (prop) — this card is the SAME kind of card as the master card, for the same object in another state. Keep the master rule’s views, layout, framing, background and light exactly, and keep material, colour, texture, wear, age, size and the key recognisable feature identical; change only the state named below. For this card the master rule decides the layout, so it overrides any general one-view rule above: ' + masterRule
+        : 'Rule for the master card (' + parentKind + ') — this card is a variant of it, so everything here about the subject itself still holds (' + masterFixes + '): ' + masterRule)
+      : '',
+    masterRule
+      ? (sheetVariant
+        ? 'Write the master rule’s card again for the one state this variant names — same views in the same order, same layout, same light, same background — and name that state in the opening sentence. One object, one state, no second copy of it, and the sheet exception in the general instructions applies to this card as well. This card is a sheet, so write every view fully even if that runs past the general length guide above.'
+        : 'This card is ONE variant of that master card: one image, one view, one change — not the master card’s sheet layout. Apply the master rule to how the subject itself looks; the layout it prescribes (grid / several views / hand-held view / turnaround) belongs to the master card only.')
+      : '',
     'Rule for this asset kind: ' + legacyName(renderTemplate(rule, vars), vars.name),
     projectName ? 'Project: ' + projectName : '',
     !isVoice && styleAnchor ? 'Project visual anchor (must stay consistent): ' + styleAnchor : '',
     'Asset name: ' + (name || ''),
-    desc ? (isVoice
-      ? 'Canonical description from the bible (same person; do not contradict it): ' + desc
-      : 'Canonical description from the bible (do not contradict it): ' + desc) : '',
+    masterPrompt && !(customVariantRule && customVariantRule.includes('{{masterPrompt}}'))
+      ? (sheetVariant
+        ? 'Master card on file — ' + masterName + '. This is the exact card format to follow (views, order, layout, background, light) and it fixes material, colour, wear and scale; it shows the object in its other state, this card shows the state named below: ' + masterPrompt
+        : 'Master card on file — ' + masterName + '. Its prompt fixes the subject itself (' + masterFixes + '); the camera / framing / layout it describes belong to the master card, this card’s own view comes from the rules above: ' + masterPrompt)
+      : '',
+    // 场景机位卡的 desc 里已经带着场景设定，主卡描述就不用再抄一遍。
+    p && masterDesc && !(parentKind === 'scene' && str(desc).trim())
+      ? 'Canonical description of the master card from the bible (do not contradict it): ' + masterDesc
+      : '',
+    p
+      ? (str(desc).trim()
+        ? 'What this variant shows — the one thing that changes (from this card’s state / angle note): ' + str(desc).trim()
+        : (sheetVariant
+          ? 'This card has no state / angle note yet: take the one state from the existing prompt, keep the master card’s views and layout, and name that state in the opening sentence.'
+          : 'This card has no state / angle note yet: keep the subject identical to the master card and make the one change the existing prompt names.'))
+      : (desc ? (isVoice
+        ? 'Canonical description from the bible (same person; do not contradict it): ' + desc
+        : 'Canonical description from the bible (do not contradict it): ' + desc) : ''),
+    angleRule
+      ? 'Angle rule shared by every card of this location (it refers to the camera named in this card’s state / angle note above): ' + renderTemplate(angleRule, vars)
+      : '',
+    REFERENCE_USE_LABEL[str(h3Role)] ? 'Reference use in the ad: ' + REFERENCE_USE_LABEL[str(h3Role)] : '',
     draft
-      ? 'The user already typed this draft. Keep its subject and any specifics, but the rules above take precedence over its structure: if the draft conflicts with them (wrong card layout, wrong number of views, missing sections), rewrite it to follow the rules. Do not swap the subject or invent a different scene: ' + draft
+      ? (p
+        ? (sheetVariant
+          ? 'This card already has a prompt. Keep the object, the state it names and every accurate specific; rewrite it into the master rule’s card layout for that state — same views, same order, same background and light — and treat any “single view / no grid” wording in that prompt as superseded by the master rule: ' + draft
+          : 'This card already has a prompt. Keep its subject, state, angle and every specific it states; the rules above win only where this prompt is missing something (material, colour, wear, scale, light, background) or contradicts them, and it stays ONE view of the same subject: ' + draft)
+        : 'The user already typed this draft. Keep its subject and any specifics, but the rules above take precedence over its structure: if the draft conflicts with them (wrong card layout, wrong number of views, missing sections), rewrite it to follow the rules. Do not swap the subject or invent a different scene: ' + draft)
       : '',
     isVoice
       ? 'Output only the finished card. No recording script, no quality gate, no "ready / not ready" verdict, no invented IDs, file paths, F0 numbers, seeds or versions.'
       : (hasImage
-        ? 'An attached reference image is the source of truth for identity. Describe what is actually visible: face, hair, build, wardrobe, materials, light and background. Do not redesign the subject or invent a different face.'
+        ? (sheetVariant
+          ? 'The attached reference image is the master card’s own card of the same object in its other state: keep its views, layout, material, colour, wear and scale, render the state this card names, and do not redesign the object or invent a different object.'
+          : 'An attached reference image is the source of truth for ' + subjectWord + '. Describe what is actually visible: ' + visibleBits + '. Do not redesign it and do not invent a different subject.')
         : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.'),
   ];
   return { system: lines.filter(Boolean).join('\n'), rule: renderTemplate(rule, vars) };

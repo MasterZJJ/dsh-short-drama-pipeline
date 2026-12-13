@@ -458,6 +458,10 @@ assert.equal(imageSizeForAspect('9:16', '768x1024'), '768x1024');
     assert.equal(body.ratio, '9:16');
     assert.equal(body.duration, 6);
     assert.equal(body.generate_audio, true);
+    // 0.49.2：每次请求都带种子——不带种子时 H3 桥接的模板种子是固定值，同一段
+    // 「重生成」发出去的请求逐字节相同，服务端直接回上一次的成片（看起来像没重跑）。
+    assert.ok(Number.isInteger(body.seed) && body.seed > 0, 'H3 request must carry a seed');
+    assert.equal(out.seed, body.seed, 'the seed used must come back with the artifact');
     assert.equal(body.content[0].type, 'text');
     assert.equal(body.content[0].text, '雨夜街头，女孩回头', 'prompt travels verbatim');
     const imgs = body.content.filter((c) => c.type === 'image_url');
@@ -473,18 +477,28 @@ assert.equal(imageSizeForAspect('9:16', '768x1024'), '768x1024');
     assert.equal(body.aspect_ratio, undefined, 'H3 body has no OpenAI aspect_ratio field');
 
     // 比例 H3 没有时挑最接近的一档；没有参考图时参考音色不下发（H3 不收孤立音频）
+    await assert.rejects(generateVideo(settings,{prompt:'voice', duration:6,referenceAudios:['data:audio/mpeg;base64,CCC']}),/单独音色/);
+    await assert.rejects(generateVideo(settings,{prompt:'long', duration:12}),/11秒/);
     const out2 = await generateVideo(settings, {
       prompt: '室内，两人对坐',
-      duration: 30, aspect: '2:3', resolution: 768,
+      duration: 11, aspect: '2:3', resolution: 768,
       referenceImages: [],
-      referenceAudios: ['data:audio/mpeg;base64,CCC'],
+      referenceAudios: [],
     });
     const body2 = JSON.parse(calls[3].init.body);
     assert.equal(body2.ratio, '3:4', '2:3 snaps to 3:4');
     assert.equal(body2.resolution, '768P');
-    assert.equal(body2.duration, 20, 'H3 duration clamped to 20s');
+    assert.equal(body2.duration, 11, 'H3 respects 11s');
     assert.equal(body2.content.filter((c) => c.type === 'audio_url').length, 0, 'no orphan audio refs');
     assert.equal(out2.buffer.toString(), 'MP4-BYTES');
+    assert.ok(body2.seed > 0 && body2.seed !== body.seed, 'a fresh seed per run: regenerate is a new render');
+    // 接口设置里填了固定种子就照用（对照 / 复现一次好看的渲染）。
+    const fixedSeed = await generateVideo({ video: { ...settings.video, seed: 12345 } }, {
+      prompt: '固定种子', duration: 6, aspect: '9:16', resolution: 768, referenceImages: [], referenceAudios: [],
+    });
+    const body3 = JSON.parse(calls[6].init.body);
+    assert.equal(body3.seed, 12345, 'a configured seed is respected');
+    assert.equal(fixedSeed.seed, 12345, 'a configured seed is reported back');
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -830,7 +844,7 @@ if (videoBytes && audioBytes) {
     assert.match(String(firstBody.image_url), /^data:image\/png;base64,/, 'storyboard image sent as image_url');
     assert.match(String(firstBody.prompt), /diegetic ambience and foley only/i, 'video prompt carries the audio rule');
     assert.match(String(firstBody.prompt), /No speech, no voice-over, no narration, no reading of any text aloud/i, 'production notes must never be voiced');
-    assert.match(String(firstBody.prompt), /PRODUCTION NOTES[\s\S]*Never spoken aloud/, 'notes are marked as non-spoken');
+    assert.doesNotMatch(String(firstBody.prompt), /PRODUCTION NOTES|她蹲下/, 'production metadata stays out of generation');
 
     const tts = await rpc('shotTTS', { projectId: pid, episodeId: project.episodes[0].id, shotId: project.episodes[0].shots[0].id });
     assert.ok(tts.project.episodes[0].shots[0].audioFile, 'tts wrote an audio file');
@@ -921,7 +935,11 @@ if (videoBytes && audioBytes) {
     assert.ok(Array.isArray(voicedBody.audios) && voicedBody.audios.length === 1, 'voice reference sent as audios');
     assert.ok(String(voicedBody.audios[0]).startsWith('data:audio/mpeg;base64,'), 'voice reference is a data URL');
     const voicedPrompt = String(voicedBody.prompt);
-    assert.match(voicedPrompt, /exactly one spoken line/i, 'voiced shot allows one line');
+    assert.match(voicedPrompt,/Speak every tagged line exactly once/);
+    assert.doesNotMatch(voicedPrompt,/exactly one spoken line|no second voice/i);
+    const preview = await rpc('previewShotRequest',{projectId:pid,episodeId:project.episodes[0].id,shotId:shotB.id});
+    assert.equal(preview.prompt,voicedPrompt);
+    assert.doesNotMatch(JSON.stringify(preview),/base64,|apiKey/);
     assert.match(voicedPrompt, /Voice references: <Audio 1>[^\n]*are attached voice samples/i, 'prompt names the audio reference');
     assert.equal(/No speech, no voice-over/i.test(voicedPrompt), false, 'voiced shot must not forbid speech');
     assert.equal(/Dialogue is recorded separately/i.test(voicedPrompt), false, 'voiced shot must not say post-dub');
@@ -1087,6 +1105,62 @@ assert.ok(fillCalls[0].system && fillCalls[0].system.includes('prompt'), 'system
 const fillContent = fillCalls[0].messages[0].content;
 assert.equal(fillContent[0].type, 'text');
 assert.ok(fillContent.some((b) => b.type === 'image'), 'image attached because the model declares image input');
+
+// 15.4 变体卡补词（0.50）：按主卡的提示词设置（道具 / 角色）+ 母版卡提示词 + 本卡现有提示词拼 system
+{
+  const propAdd = await run('sdp_assets', {
+    projectId: pid, action: 'add',
+    asset: { kind: 'prop', name: '怀表', prompt: 'Brass pocket watch, patina on the lid.' },
+  });
+  const propVar = await run('sdp_assets', {
+    projectId: pid, action: 'add',
+    asset: {
+      parentId: propAdd.assetId, name: '怀表 · 表盖打开',
+      desc: '表盖打开，露出表盘与指针', prompt: 'Open pocket watch, inner lid and hands visible.',
+    },
+  });
+  fillCalls.length = 0;
+  await rpc('assetFillPrompt', { projectId: pid, assetId: propVar.assetId });
+  const variantSystem = fillCalls[0].messages[0].content[0].text;
+  assert.match(variantSystem, /Rule for the master card \(prop\)/, 'variant fill takes the prop rule from the master card');
+  assert.match(variantSystem, /Prop reference sheet of 怀表/, 'the prop rule is rendered with the master card name');
+  assert.match(variantSystem, /Brass pocket watch, patina on the lid\./, 'master card prompt is passed in');
+  assert.match(variantSystem, /表盖打开，露出表盘与指针/, 'the card’s own state note is passed in');
+  assert.match(variantSystem, /Open pocket watch, inner lid and hands visible\./, 'the card’s existing prompt is kept as content');
+  // 0.49.2：道具变体沿用道具卡那张卡的版式（视图 / 排列 / 背景 / 光线），只换状态
+  assert.match(variantSystem, /SAME kind of card as the master card, for the same object in another state/);
+  assert.match(variantSystem, /it overrides any general one-view rule above/, 'the prop layout wins over the one-view rule');
+  assert.match(variantSystem, /same views in the same order, same layout, same light, same background/);
+  assert.match(variantSystem, /This is the exact card format to follow/, 'master prompt is labelled as the format to follow');
+  assert.doesNotMatch(variantSystem, /ONE variant of that master card/, 'prop variants are not reduced to a single hero view');
+  const unitProp = buildAssetPrompt({
+    settings: {}, kind: 'variant', name: '怀表 · 表盖打开', desc: '表盖打开',
+    hasImage: true, draft: 'Open pocket watch.',
+    parent: { kind: 'prop', name: '怀表', prompt: 'Brass pocket watch.', desc: '黄铜怀表，表壳有磨痕' },
+  });
+  assert.match(unitProp.system, /黄铜怀表，表壳有磨痕/, 'master card bible description is passed in');
+  assert.match(unitProp.system, /superseded by the master rule/, 'a single-view draft is superseded for prop sheets');
+  // 角色变体仍是一张图一个变化（表情 / 造型本身就是单张），不套角色卡的转身图
+  const unitChar = buildAssetPrompt({
+    settings: {}, kind: 'variant', name: '周建军 · 微笑', desc: '轻微笑',
+    hasImage: true,
+    parent: { kind: 'character', name: '周建军', prompt: 'Character turnaround sheet.' },
+  });
+  assert.match(unitChar.system, /ONE variant of that master card/, 'character variants stay one image, one view');
+  // 场景变体走「场景机位」那条；主场景规则钉死 45° 俯角，会把平视图 / 反打钉回俯拍，不能混进来
+  const unitScene = buildAssetPrompt({
+    settings: {}, kind: 'variant', name: '控制室 · 俯视', desc: '机位：90° 正俯',
+    hasImage: true,
+    parent: { kind: 'scene', name: '控制室', prompt: 'Control room, wide shot.' },
+  });
+  assert.match(unitScene.system, /Angle rule shared by every card of this location/, 'scene variants use the scene angle rule');
+  assert.doesNotMatch(unitScene.system, /looking DOWN into the room/, 'scene master camera rule stays on the master card');
+  const unitRole = buildAssetPrompt({
+    settings: {}, kind: 'variant', name: '怀表 · 表盖打开', hasImage: false, h3Role: 'mechanism',
+    parent: { kind: 'prop', name: '怀表', prompt: 'Brass pocket watch.' },
+  });
+  assert.match(unitRole.system, /Reference use in the ad: function and structure/, 'reference use reaches the prompt');
+}
 
 // 15.5 提示词设置（0.31）：设置分区、自定义提示词真的进 system、agent 工具能读写
 const promptMeta = await rpc('promptsGet');
