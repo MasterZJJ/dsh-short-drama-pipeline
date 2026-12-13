@@ -13,7 +13,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { PROMPT_KEYS, normalizeStylePresets } from './prompts.js';
+import { PROMPT_KEYS, normalizeStylePresets, segmentTemplate } from './prompts.js';
 import {
   normalizeScreenplay, screenplayText, screenplayReady, splitScreenplay, parseScreenplayScenes,
 } from './screenplay.js';
@@ -200,10 +200,27 @@ export function emptyProject(name) {
 function normalizeEntity(x) {
   return { id: str(x && x.id) || uid('en'), name: str(x && x.name), desc: str(x && x.desc) };
 }
+// 辅助图只是同一空间的另一视角，不创建新的 Subject。只替换插件生成的整行。
+export function layoutPrompt(text, picture) {
+  const line = n => 'Use <Picture ' + n + '> as the scene layout reference only. Preserve the same room geometry, door and window positions, furniture placement, light direction and movement paths. Keep the scripted camera angle, not the reference viewpoint.';
+  const clean = str(text).replace(/^Use <Picture (\d+)> as the scene layout reference only\.[^\r\n]*(?:\r?\n|$)/gm,
+    (match,n) => match.trimEnd() === line(n) ? '' : match);
+  if (!clean.trim() || picture < 1) return clean.trimEnd();
+  const block = /^subject_definitions\s*:[ \t]*\r?\n/im.exec(clean);
+  if (!block) return line(picture) + '\n' + clean;
+  const start = block.index + block[0].length;
+  const rest = clean.slice(start);
+  const next = rest.search(/^[ \t]*(?:summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:/im);
+  const pos = next < 0 ? clean.length : start + next;
+  const before = clean.slice(0,pos).trimEnd();
+  return before + '\n' + line(picture) + clean.slice(before.length);
+}
+
 function normalizeScene(x, i) {
   return {
     id: str(x && x.id) || uid('sc'),
     heading: str(x && x.heading),
+    ...(x && x.spaceRefId ? { spaceRefId: str(x.spaceRefId) } : {}),
     body: str(x && x.body),
     no: i + 1,
   };
@@ -305,6 +322,7 @@ function normalizeShot(x, i, project) {
     note: str(x && x.note),
     dialogue: str(x && x.dialogue),
     refIds,
+    ...(x && x.spaceRefId && refIds.includes(x.spaceRefId) ? { spaceRefId: x.spaceRefId } : {}),
     assetIds: legacyAssets.filter((id) => refIds.indexOf(id) >= 0),
     storyboardIds: legacyBoards.filter((id) => refIds.indexOf(id) >= 0),
     videoPrompt,
@@ -372,6 +390,8 @@ function normalizeAsset(x, project) {
     parentId: str(x && x.parentId),
     voice: str(x && x.voice),
     ttsText: str(x && x.ttsText),
+    ...(kind === 'voice' && [0.9, 1, 1.1, 1.2, 1.3, 1.4].includes(Number(x?.voiceTempo))
+      ? { voiceTempo: Number(x.voiceTempo) } : {}),
     gender: kind === 'voice'
       ? (normalizeVoiceGender(x && x.gender) || inferVoiceGender(x && x.name, x && x.prompt, x && x.ttsText))
       : '',
@@ -503,6 +523,11 @@ export function normalizeProject(raw) {
       // 直接挂好，等资产库出图后再生成视频；没图就生成会由宿主明确拦住，
       // 而不是在这里静默删掉、让编号悄悄前移。
       s.refIds = arr(s.refIds).filter((id) => assetIds.has(id)).slice(0, MAX_SHOT_REFS);
+      if (s.spaceRefId || s.videoPrompt.includes('as the scene layout reference only.')) {
+        const number = s.spaceRefId ? s.refIds.indexOf(s.spaceRefId) + 1 : 0;
+        s.videoPrompt = layoutPrompt(s.videoPrompt, number);
+        if (!number) delete s.spaceRefId;
+      }
       s.assetIds = s.refIds.filter((id) => !boardIds.has(id));
       s.storyboardIds = s.refIds.filter((id) => boardIds.has(id));
       s.voiceIds = arr(s.voiceIds).filter((id) => voiceIds.has(id)).slice(0, MAX_SHOT_VOICES);
@@ -796,7 +821,7 @@ export function checkStage(project, stage, episode) {
     add(shots.length >= 1, '至少 1 段');
     add(shots.length >= 1 && shots.every((s) => num(s.duration, 0) > 0), '每段有时长');
     add(shots.length >= 1 && shots.every((s) => str(s.videoPrompt).trim()), '每段有参考提示词');
-    add(shots.every((s) => num(s.duration, 0) <= 15), '每段不超过 15 秒');
+    add(shots.every((s) => num(s.duration, 0) <= 11), '每段不超过 11 秒');
   } else if (stage === 'final') {
     const fin = ep ? ep.final : {};
     add(!!(str(fin.url).trim() || str(fin.file).trim() || str(fin.note).trim()), '成片地址、文件或交付说明');
@@ -1127,6 +1152,12 @@ export function createStore(root) {
     Object.keys(DEFAULT_SETTINGS).forEach((k) => {
       merged[k] = Object.assign({}, DEFAULT_SETTINGS[k], (raw && raw[k] && typeof raw[k] === 'object') ? raw[k] : {});
     });
+    merged.prompts.shots = segmentTemplate(merged.prompts.shots);
+    for (const key of ['bible', 'assetVoice']) {
+      if (typeof merged.prompts[key] === 'string') merged.prompts[key] = merged.prompts[key]
+        .replaceAll('约 6–10 秒', '约 4–6 秒')
+        .replace('语速基准：<3.2–5.0 之间的一个数>', '语速基准：<默认4.4–5.0，自然流畅，停顿简短，特殊角色按设定填写>');
+    }
     return merged;
   }
   function publicSettings(s) {

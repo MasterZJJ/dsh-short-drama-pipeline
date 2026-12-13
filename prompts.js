@@ -76,7 +76,7 @@ export const BUILTIN_PROMPTS = {
     '- characters.desc 只写可见外观：年龄 / 发型 / 面部标记 / 服装 / 体型 / 常见姿态；不写性格、不写背景故事。',
     '- scenes.desc 写空间类型、3-5 件固定物、光源位置与方向、出入口、时代锚；不写人物。',
     '- props.desc 写材质、尺寸参照、颜色纹理、新旧状态、关键特征。',
-    '- voices.desc 写六维音色：性别 / 音高 / 音质 / 语速 / 气口 / 年龄感 / 口音；ttsText 是 20–26 个汉字、约 6–10 秒的中性试听句（1–2 句，不含人名地名、不用剧情台词）。',
+    '- voices.desc 写六维音色：性别 / 音高 / 音质 / 语速 / 气口 / 年龄感 / 口音；ttsText 是 20–26 个汉字、约 4–6 秒的中性试听句（1–2 句，不含人名地名、不用剧情台词）。',
     '- styleAnchor 是全片视觉总锚：一段简短描述、不超过 200 字（可写色调、光线、质感、镜头语言、时代感），后面每一条生图提示词都要服从它。',
     '- styleAnchor：已有总锚写了画风就沿用它，不要换成另一种风格；空着再自定。',
     '已知：项目名 {{projectName}}；梗概 {{logline}}；类型 {{genre}}；已有总锚 {{styleAnchor}}。',
@@ -84,7 +84,7 @@ export const BUILTIN_PROMPTS = {
 
   script: [
     '你是短剧的分场编剧：把这一集写成可直接拍摄的分场文本，后面分镜只做「把文字变成镜头」。',
-    '如果「本集剧本」里已经有这一集的分场（`### 第N场`），就只把它整理成下面的 JSON：不要另起一套情节，不要合并或拆散场，场数必须与剧本一致。',
+    '剧本里已经有这一集的分场（`### 第N场`）时插件不再调你：分场剧本直接照抄剧本。你只会收到没有剧本分场的情况（手工建的项目、或剧本只写成了散文）——这时才按原文写场，不要另起一套情节。',
     '只输出 JSON：{"scenes":[{"heading":"第1场 夜·出租屋玄关","body":""}]}，不要代码块、不要解释。',
     '规则：',
     '- heading 固定写成「第N场 时间·地点」，地点用设定集里的场景名。',
@@ -92,7 +92,7 @@ export const BUILTIN_PROMPTS = {
     '- 一场一个目的；超过 12 行的场要拆成两场。',
     '- 不写镜头语言（景别 / 运镜 / 焦段），那是分镜的事。',
     '已知：项目 {{projectName}}；本集 {{episodeTitle}}；立项 {{logline}}；视觉总锚 {{styleAnchor}}；可用素材 {{assets}}。',
-    '本集剧本（整理它，不要另写）：',
+    '本集剧本（有分场就照着写，没有就当原文）：',
     '{{screenplay}}',
     '参考章节 {{chapterTitle}}：{{chapterText}}',
   ].join('\n'),
@@ -101,8 +101,8 @@ export const BUILTIN_PROMPTS = {
     '你是短剧的分镜师：把一个场的分场文本拆成分镜段，每段写一条能直接发给 MiniMax H3 的参考提示词。',
     '只输出 JSON：{"shots":[{"title":"","duration":8,"videoPrompt":"","refs":["图1"],"voices":["声1"]}]}，不要代码块、不要解释。',
     '规则：',
-    '- 一段 = 一个镜头：一个景别、一个机位、一条连续拍摄；段内不换镜头、不切、不分屏、不跨场景。',
-    '- 一个分场至少写 2 段：每段 4-10 秒，每段只做一件事（一个动作 + 一个反应）。',
+    '- 一段对应一次视频生成，可包含多个镜头；同场换景别、反打、特写可在段内切镜。',
+    '- 每段 4-11 秒，短场只出一段。超时才按动作或对白停顿拆段。',
     '- videoPrompt 就是提示词正文：参考图按顺序写成 <Picture N>（N = refs 里的「图N」顺序），参考音色写成 <Audio N>。',
     '- videoPrompt 里写清景别 / 机位高度与角度 / 运镜 / 光位 / 主体动作 / 环境声；台词写在 <d>[Chinese] 台词</d> 里，并且和 refs、voices 对得上。',
     '- 全片画风（视觉总锚）是「{{styleAnchor}}」：每段的色调、光线与质感都要服从它，不要一段一个风格。',
@@ -115,8 +115,8 @@ export const BUILTIN_PROMPTS = {
     'Rewrite the prompt the user gives you so that it shoots better. Keep every fact: same subjects, same action, same space, same light, same dialogue, same <Picture N> / <Subject N> / <Audio N> mapping, same language as the original.',
     'Rules:',
     '- Camera first: framing, height and angle, lens, movement, duration. Then blocking, then light, then props, then sound.',
-    '- Make each action physically visible. The segment is ONE continuous camera take: no cut, no second camera, no split screen.',
-    '- If the source text carries more than one camera, keep a single camera for the whole take and fold the rest into the action.',
+    '- Make each action physically visible. Preserve the existing cuts and numbered shots in each segment.',
+    '- Keep cut times increasing and within the segment duration (maximum 11 seconds).',
     '- Keep dialogue inside <d>[Chinese] ...</d>: do not translate it, do not add lines the user did not write.',
     '- Do not add characters, props, locations or story beats. Do not introduce <Picture N> or <Audio N> the original did not use.',
     '- Keep the original line structure; one paragraph is fine. At most {{maxWords}} words.',
@@ -132,9 +132,9 @@ export const BUILTIN_PROMPTS = {
 
   assetCharacter: 'Character reference sheet of {{name}}. Describe face structure, hair, age, build, wardrobe, expression and light. Single subject, neutral expression, plain neutral background, 2:3, visible skin texture, no text.',
   assetScene: [
-    'Bird’s-eye high-angle interior photograph of {{name}} — camera mounted high in one ceiling corner, tilted down at 45–60° across the entire room.',
-    'A single wide photographic panorama, not a floor plan and not a front elevation.',
-    'The floor fills at least the lower 60% of the frame and recedes to the far wall; the ceiling is visible only at the top edge (no more than the top 15%); show three walls, all entrances / exits and windows, and the fixed furniture / equipment described in the scene, with their positions, proportions, materials and colours.',
+    'High-angle interior photograph of {{name}}, looking DOWN into the room: the camera is mounted near the ceiling in one upper corner, about 2.3–2.6 m up, tilted down 45–60° across the entire room.',
+    'The picture must read as a downward view, not a standing one: the top surfaces of the furniture are clearly visible, the floor occupies at least the lower 60% of the frame and recedes to the far wall, the wall / floor line sits above the middle of the frame, and the ceiling appears only as a thin strip along the very top edge (no more than the top 15%). No level horizon line across the middle of the frame, no eye-level perspective.',
+    'A single wide photographic panorama, not a floor plan and not a front elevation. Show three walls, all entrances / exits and windows, and the fixed furniture / equipment described in the scene, with their positions, proportions, materials and colours.',
     'Wide-angle 24mm lens, deep focus, whole room in one frame.',
     'Only the furniture and equipment described in the scene — do not add chairs, workstations, extra monitors or props the scene does not mention.',
     'One light direction, one time of day, consistent wall / floor finishes and palette. No people, no text, no signage, no watermark.',
@@ -143,6 +143,7 @@ export const BUILTIN_PROMPTS = {
   // 追加在每张卡的内置提示词后面；留空仍用下面这句。
   assetSceneAngle: [
     'Match the camera height and direction named above exactly; do not blend two views into one frame.',
+    'Any left / right, foreground / background or framing wording in the scene brief below describes the master card only: re-derive those relations for this view instead of copying them.',
     'No split panels, no collage, no captions, no arrows.',
   ].join(' '),
   assetProp: 'Prop reference sheet of {{name}}. Describe material, scale, wear, colour and one clear angle. Single object, neutral background, no text, 1:1.',
@@ -153,13 +154,13 @@ export const BUILTIN_PROMPTS = {
     '只输出卡片本体：11 行，顺序固定，行首标签一字不改；不要标题、编号、项目符号、代码块，也不要解释。',
     '',
     '音色风格：<40–80 字，给 TTS 的中文风格描述：性别（写「男声 / 女声 / 中性声」）+ 年龄 + 声部 + 2–4 个音色关键词 + 口音 + 语速；只写听得见的声音，不写剧情、人名、音色ID、seed、参考音频；必须与下面各字段一致>',
-    '试听文本：<20–26 个汉字（不含标点），1–2 句中性短句，按本卡「语速基准」念出来约 6–10 秒；不含人名地名，不用剧情台词；整行只写试听文本>',
+    '试听文本：<20–26 个汉字（不含标点），1–2 句中性短句，按本卡「语速基准」念出来约 4–6 秒；不含人名地名，不用剧情台词；整行只写试听文本>',
     '性别/年龄：<男 / 女 / 中性> / <年龄或年龄段>',
     '声部：<男低音 / 男中低音 / 男中音 / 男中高音 / 女低音 / 女中音 / 女中高音 / 女高音，选一个>',
     '音区：<听感：偏暗 / 偏亮 / 胸腔共鸣多 / 头声多 / 靠前 / 靠后，选 1–2 个；不写 Hz、F0>',
     '音色关键词：<3–5 个，用「、」分隔，必须可执行：沙哑、气声重、鼻音轻、字头硬、尾音下压、颗粒感……；不写「有磁性」「高级感」这类形容词>',
     '口音：<普通话 / 带一点北方口音 / 南方口音 / 港台腔……；没口音写「普通话，无口音」>',
-    '语速基准：<3.2–5.0 之间的一个数> 字/秒',
+    '语速基准：<默认4.4–5.0，自然流畅，停顿简短，特殊角色按设定填写> 字/秒',
     '气口与尾音：<气口松或紧、在哪里换气、尾音上扬 / 下压 / 收住 / 拖长，一两句>',
     '情绪变体：<3–5 个状态，用「、」分隔：平静、压着火、爆发、虚弱、嘲讽……>',
     '禁用特征：<3–5 条负向约束，用「、」分隔：不许播报腔、不许尾音上扬、不许拖长、不许清亮……>',
@@ -167,7 +168,7 @@ export const BUILTIN_PROMPTS = {
     '硬约束：',
     '- 只写声音，不写外貌、服装、剧情、镜头；和设定集描述是同一个人，不另造人设。',
     '- 性别/年龄 行必须能直接读出「男 / 女 / 中性」之一；语速必须写成「数字 字/秒」。',
-    '- 试听文本 20–26 个汉字，按语速基准约 6–10 秒；不要短到 3 秒以内。',
+    '- 试听文本 20–26 个汉字，按语速基准约 4–6 秒；不要短到 3 秒以内。',
     '- 尖括号里是填写说明，不要原样输出；不要写音色ID、参考音频路径、F0 数值、seed、版本号或「能否入库」的判断。',
   ].join('\n'),
   assetOther: 'Reference sheet of {{name}}. Describe exactly what is needed as a single subject on a neutral background, no text.',
@@ -186,7 +187,8 @@ export const SCENE_ANGLE_SPECS = [
       'Eye-level interior view of {{name}}.',
       'Reference image 1 is the scene master card (the high-angle panorama) and the only master for this view.',
       'Keep the exact building structure, door and window positions, furniture placement, materials, colour palette, colour tone, time of day and light direction unchanged.',
-      'Put the camera at human eye height (about 1.6 m) and look straight ahead from a position that faces the main wall and the main entrance, with a level horizon: this is a flat eye-level view, not a high angle and not a floor plan.',
+      'Put the camera at human eye height (about 1.5–1.6 m), standing on the floor, square-on to the room’s main wall — the wall the principal furniture faces — with a perfectly level horizon and the lens pointing horizontally: this is a flat standing eye-level view. No downward tilt, no high angle, no floor plan, no ceiling.',
+      'Read the room from the master and re-place the camera for this view; do not copy the master’s framing or its high angle.',
       'Do not redesign the room, do not move or add furniture or props, do not change the light.',
       '24mm wide-angle lens, deep focus, one frame. No people, no text, no watermark.',
     ].join(' '),
@@ -196,11 +198,12 @@ export const SCENE_ANGLE_SPECS = [
     name: '对向反向平视回望图',
     masters: '场景主图 + 平视图',
     body: [
-      'Reverse eye-level looking-back view of {{name}}.',
+      'Reverse eye-level looking-back view of {{name}} — the same room shot back along its main sightline, from the opposite end.',
       'Reference image 1 is the scene master card and reference image 2 is the eye-level view; use both as masters for one and the same room.',
-      'Keep the exact building structure, door and window positions, furniture placement, materials, colour palette, colour tone, time of day and light direction unchanged.',
-      'Stand at the eye-level camera position of reference image 2, turn 180° and look back the opposite way: whatever was behind that camera is now in front, the foreground furniture of the eye-level view is now behind the camera and must not appear, and doors / windows swap left and right accordingly.',
-      'Same room, same layout, same props; do not invent a different room.',
+      'Keep the exact building structure, door and window positions on their own walls, furniture, materials, colour palette, colour tone, time of day and light direction unchanged.',
+      'Move the camera to the far end of the eye-level view’s sightline (behind the furniture that filled its foreground), keep human eye height (about 1.5–1.6 m) and a level horizon, and turn it 180° to look back: the wall that was ahead of the eye-level camera is now behind it, the foreground furniture of the eye-level view must not appear in frame, and doors, windows and side walls swap left and right — whatever was on the left is now on the right and vice versa.',
+      'Exactly the same doors and windows as the masters: do not add a second door or window, do not move a door or window onto the wall the camera now faces.',
+      'Same room, same layout, same props, same proportions; do not invent a different room.',
       '24mm wide-angle lens, deep focus, one frame. No people, no text, no watermark.',
     ].join(' '),
   },
@@ -240,7 +243,10 @@ export function buildSceneAnglePrompt(settings, { key, name, desc, draft, styleA
   const lines = [
     renderTemplate(spec.body, vars),
     renderTemplate(sceneAngleRule(settings), vars),
-    vars.desc ? 'Scene brief (do not contradict the masters): ' + vars.desc : '',
+    vars.desc
+      ? 'Scene brief (the reference images fix the layout; left / right and framing wording here describes the master card only and must be re-derived for this view): '
+        + vars.desc
+      : '',
   ];
   return lines.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
@@ -419,4 +425,14 @@ export function anchorSceneCamera(text) {
   const s = str(text).trim();
   if (!s || /^bird[’']s-eye/i.test(s)) return s;
   return SCENE_CAMERA_ANCHOR + s;
+}
+
+// 只更新旧 H3 模板中明确限制单镜头、单句和 15 秒的行，保留其他自定义内容。
+export function segmentTemplate(text) {
+  return str(text)
+    .replace(/^- 每段 4-15 秒，一段 = 一个连续镜头（不切镜）。.*$/gm, '- 每段 4-11 秒，含全部镜头。台词总字数÷4再加2秒，单段最多36字。')
+    .replace(/^- 一段只做一件事：一个主动作 \+ 一个反应；.*$/gm, '- 一段内可用多个镜头表现动作与反应；换景别、换机位、正反打不另拆段。')
+    .replace(/^- 每段最多一句台词、只让一个角色开口。.*$/gm, '- 一段可有多句对白，按说话顺序分配镜头，保留每句原文。电话、对讲、广播里没有对应画面的台词留给后期配音。')
+    .replace(/^- 一段 = 一个镜头：一个景别、一个机位、一条连续拍摄；.*$/gm, '- 段内允许切镜，每镜一种运镜，保持时空连续。')
+    .replace(/^- 一个分场至少写 2 段：每段 4-10 秒，.*$/gm, '- 短场只出一段，每段4-11秒。');
 }

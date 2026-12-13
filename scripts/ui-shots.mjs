@@ -10,6 +10,7 @@
  *   SDP_OPEN=3 SDP_STAGE=assets node scripts/ui-shots.mjs          # 展开第 4 张资产卡的编辑区
  *   SDP_VARIANTS=1 SDP_STAGE=assets node scripts/ui-shots.mjs      # 打开第一张有变体卡的主卡（场景 / 道具）的变体弹窗
  *   SDP_REFPICK=1 node scripts/ui-shots.mjs                        # 分镜段：打开第一张有变体卡的主卡的参考图浮层
+ *   SDP_STAGE=assets SDP_MODAL=assetGen node scripts/ui-shots.mjs   # 生成资产卡窗口（0.47，配 SDP_TAB=source|prompt）
  *   SDP_OUT=sdp-tmp/shots.png SDP_W=1630 SDP_H=905 node scripts/ui-shots.mjs
  */
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+import { BUILTIN_PROMPTS, PROMPT_KEYS, PROMPT_VARS } from '../prompts.js';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const out = process.env.SDP_OUT || path.join(repo, 'scripts/.preview/shots-live.png');
@@ -119,7 +121,10 @@ const main = registered.find((r) => r.opts && r.opts.name === 'main');
 const api = window.__SDP_TEST_API__;
 
 async function loadProject() {
-  if (process.env.SDP_PROJECT) return JSON.parse(fs.readFileSync(process.env.SDP_PROJECT, 'utf8')).project;
+  if (process.env.SDP_PROJECT) {
+    const parsed = JSON.parse(fs.readFileSync(process.env.SDP_PROJECT, 'utf8'));
+    return parsed.project || parsed;
+  }
   const list = await fetch(host + '/short-drama-pipeline/api/rpc', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method: 'projectsList', args: {} }),
@@ -170,6 +175,39 @@ if (process.env.SDP_VARIANTS) {
     || demo.assets.find((a) => a.kind === 'prop')
     || demo.assets.find((a) => a.kind === 'scene');
   if (parent) { api.S.modal = 'variants'; api.S.variantFor = parent.id; }
+}
+// SDP_MODAL=screenplayGen / briefGen / bibleGen / assetGen / scriptGen：拍生成窗口（0.45 / 0.46 / 0.47 / 0.48）。提示词由宿主 promptsGet 提供。
+if (process.env.SDP_MODAL) {
+  api.S.modal = process.env.SDP_MODAL;
+  if (['screenplayGen', 'briefGen', 'bibleGen', 'assetGen', 'scriptGen'].indexOf(process.env.SDP_MODAL) >= 0) {
+    try {
+      const pr = await fetch(host + '/short-drama-pipeline/api/rpc', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'promptsGet', args: {} }),
+      }).then((r) => {
+        if (!r.ok) throw new Error('promptsGet ' + r.status);
+        return r.json();
+      });
+      api.S.prompts = {
+        prompts: pr.prompts || {}, defaults: pr.defaults || {},
+        placeholders: pr.placeholders || {}, keys: pr.keys || [],
+      };
+    } catch {
+      // 宿主要求登录时拿不到提示词：退回插件内置默认，截图照样能拍。
+      api.S.prompts = {
+        prompts: {}, defaults: BUILTIN_PROMPTS,
+        placeholders: PROMPT_VARS, keys: PROMPT_KEYS,
+      };
+    }
+  }
+  // SDP_TAB=source 拍素材页（briefGen / bibleGen / assetGen / scriptGen）。
+  if (process.env.SDP_TAB) {
+    api.S.spGenTab = process.env.SDP_TAB;
+    api.S.genTabBrief = process.env.SDP_TAB;
+    api.S.genTabBible = process.env.SDP_TAB;
+    api.S.genTabAsset = process.env.SDP_TAB;
+    api.S.genTabScript = process.env.SDP_TAB;
+  }
 }
 
 const html = renderToString(React.createElement(main.comp));

@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
-  createStore, normalizeProject, emptyEpisode, findEpisode, assetCodeMap, assetTitle,
+  createStore, normalizeProject, layoutPrompt, emptyEpisode, findEpisode, assetCodeMap, assetTitle,
   assetMissing, syncAssets, checkStage, buildExportText, episodeStats, splitChapters, voiceModeLine,
   BIBLE_LISTS, STAGE_IDS, SHOT_RATIOS, SHOT_RESOLUTIONS, SHOT_RESOLUTION_DEFAULT,
   MAX_SHOT_REFS, MAX_SHOT_VOICES, VOICE_GENDER_LABEL, normalizeVoiceGender, inferVoiceGender,
@@ -23,9 +23,10 @@ import {
   BUILTIN_STYLES, stylePresetsOf, styleById,
 } from './prompts.js';
 import { renderMovie, probeMedia, checkTools } from './render.js';
-import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson } from './h3.js';
+import { isNarrated, H3_SKILL_NAME, loadH3Skill, generateH3, extractJson, rewriteIssue, rewriteGuide } from './h3.js';
 import {
   runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
+  generateSceneShots,
 } from './autofill.js';
 import {
   screenplayText, screenplayChars, splitScreenplay,
@@ -34,7 +35,7 @@ import {
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.39.0';
+const VERSION = '0.42.0';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -163,7 +164,7 @@ async function voiceReferenceDataUrls(store, project, shot) {
 function shotVideoPrompt(project, ep, shot) {
   const scene = sceneContext(project, ep, shot);
   const refs = orderedRefAssets(project, ep, shot);
-  const promptText = str(shot.videoPrompt).trim();
+  const promptText = layoutPrompt(str(shot.videoPrompt).trim(), shot.spaceRefId ? refs.findIndex(a => a.id === shot.spaceRefId) + 1 : 0);
   // 提示词里写了 <d>…</d> = 这一段让视频模型自己出声（B 方案）。
   const voiced = /<d>[\s\S]*?<\/d>/i.test(promptText);
   // 挂了声音资产卡（且卡里有试听音频）= 有音色参考可送，模型按它定声线。
@@ -175,7 +176,7 @@ function shotVideoPrompt(project, ep, shot) {
   const aspect = str(shot.aspect) || project.brief.aspect || '9:16';
   const visual = [];
   visual.push(promptText);
-  visual.push('One continuous shot, about ' + round1(shot.duration) + ' seconds.');
+  visual.push('One video segment, ' + round1(shot.duration) + ' seconds total. Follow all scripted shots and cuts in order within this duration.');
   if (refs.length) {
     visual.push('Reference images, in the order provided: ' + refLegend(project, refs) + '.');
     visual.push('In the text above, "Picture N" and "<Picture N>" both refer to reference image N in this list, and a <Subject N> defined by Picture M must be the content of reference image M: keep those faces, wardrobes and locations, and do not swap their roles. Only the reference images the text actually cites are used; do not substitute one for another.');
@@ -183,7 +184,7 @@ function shotVideoPrompt(project, ep, shot) {
   if (voiceAssets.length) {
     visual.push('Voice references: ' + voiceAssets.map((a, i) => '<Audio ' + (i + 1) + '>').join(', ')
       + ' are attached voice samples; use them only as timbre references for the speaker(s) in this shot.'
-      + ' Speak only the <d> line quoted above, keeping the timbre of the voice reference: same register, same breathiness, same voice colour.'
+      + ' Speak only the tagged lines quoted above, keeping the timbre of the voice reference: same register, same breathiness, same voice colour.'
       + ' The emotion, urgency, breath and ending of that line come from the delivery written in the shot text above; deliver it with that feeling instead of a flat reading.'
       + ' Do not reuse any word from the samples.'
       + (voiceAssets[0].gender ? ' The speaker is ' + voiceAssets[0].gender + '.' : ''));
@@ -204,7 +205,10 @@ function shotVideoPrompt(project, ep, shot) {
   if (scene && scene.heading) notes.push('- Scene: ' + scene.heading + (scene.desc ? ' — ' + scene.desc : ''));
   // 分镜段只有一条提示词正文：景别/机位/Beat 不再作为隐藏字段塞进制作说明。
   const ambience = '';
-  const audio = voiced
+  const narrated = voiced && isNarrated(promptText);
+  const audio = narrated
+    ? 'AUDIO: Speak every tagged line exactly once in the written order. Narration is off-screen Mandarin voice-over. Never show the narrator or lip-sync the narration to a visible character. Keep any separately scripted on-screen dialogue with its own speaker. Use only the tagged words. No extra speech, music or subtitles.'
+    : voiced
     ? 'AUDIO: exactly one spoken line in this shot — the <d>[Chinese]…</d> line quoted above, in Mandarin, by the on-screen subject, in the voice described above'
       + (voiceAssets.length ? ', matched to the timbre of the voice reference(s)' : '') + '. '
       + 'It is spoken with the volume, breath, pace and emotional landing written in the shot text, not in a flat neutral reading. '
@@ -230,6 +234,7 @@ async function runShotVideo(store, { projectId, episodeId, shotId, job }) {
   const shot = findShot(ep, shotId);
   if (!shot) throw new Error('分镜段不存在: ' + shotId);
   const no = ep.shots.indexOf(shot) + 1;
+  if (shot.duration > 11) throw new Error('第' + no + '段超过11秒，请缩短或拆段后再生成');
   if (!str(shot.videoPrompt).trim()) {
     throw new Error('第' + no + '段没有参考提示词，先补提示词');
   }
@@ -254,6 +259,8 @@ async function runShotVideo(store, { projectId, episodeId, shotId, job }) {
   await setShotVideoState(store, projectId, ep.id, shotId, { videoStatus: 'running', videoError: '' });
   job.message = '第' + no + '段：准备参考图';
   const refs = await referenceDataUrls(store, project, ep, shot);
+  if (shot.spaceRefId && refs.length !== arr(shot.refIds).length)
+    throw new Error('参考图读取不完整，请检查场景辅助图和其他参考图后重试');
   const prompt = shotVideoPrompt(project, ep, shot);
   const voiceRefs = /<d>[\s\S]*?<\/d>/i.test(str(shot.videoPrompt))
     ? await voiceReferenceDataUrls(store, project, shot)
@@ -456,7 +463,7 @@ export function voiceStyleOf(asset) {
  * - 卡片自己填了音色（preset 或一段中文风格）就用它当基底，把音色卡的风格追加成表演要求；
  * - 没填就把音色卡的风格直接当 voice（桥接层会把中文当风格描述），不再被全局默认音色带成女声。
  */
-function voiceTtsParams(asset, settings) {
+export function voiceTtsParams(asset, settings) {
   const style = voiceStyleOf(asset);
   const picked = str(asset && asset.voice).trim();
   // 音色卡的「语速基准」是有效语速（字/秒）；按实测自然语速换算成桥接层的 speed，
@@ -465,9 +472,13 @@ function voiceTtsParams(asset, settings) {
   const rate = voiceRateOf(f['语速基准'] || f['语速']);
   const globalSpeed = Number(settings && settings.tts && settings.tts.speed);
   const global = Number.isFinite(globalSpeed) && globalSpeed > 0 ? globalSpeed : 1;
-  const speed = rate >= 2 && rate <= 8
-    ? Math.round(Math.min(1.15, Math.max(0.55, (rate / VOICE_TTS_BASE_CPS) * global)) * 100) / 100
-    : undefined;
+  // 桥接器会在风格合成后再次变速。自动模式只补偿慢速卡，不推高已有快语速。
+  const hasRate = rate >= 2 && rate <= 8;
+  const base = hasRate ? Math.min(1.15, Math.max(0.55, rate / VOICE_TTS_BASE_CPS * global)) : global;
+  const tempo = Number(asset && asset.voiceTempo);
+  const manual = [0.9, 1, 1.1, 1.2, 1.3, 1.4].includes(tempo);
+  const auto = hasRate && base < 1 ? Math.min(1, base * 1.2) : base;
+  const speed = manual || hasRate ? Math.round((manual ? base * tempo : auto) * 100) / 100 : undefined;
   if (picked) return { voice: picked, instructions: style && style !== picked ? style : '', speed };
   return { voice: style || str(settings && settings.tts && settings.tts.voice), instructions: '', speed };
 }
@@ -521,7 +532,7 @@ async function ttsShot(store, { projectId, episodeId, shotId, text, voiceAssetId
     s.audioSeconds = seconds;
     s.audioText = input;
     if (voiceAssetId) { s.voiceIds = [voiceAssetId]; s.voiceId = voiceAssetId; }
-    if (align !== false) s.duration = round1(Math.max(num(s.duration, 0), seconds + 0.3));
+    if (align !== false) s.duration = Math.min(11, round1(Math.max(num(s.duration, 0), seconds + 0.3)));
   });
   if (old && old !== put.file) await store.deleteFile(projectId, old);
   const fresh = findEpisode(updated, ep.id);
@@ -736,7 +747,7 @@ async function copyAsset(store, { toProjectId, fromProjectId, assetId }) {
     id: newId, kind: src.kind, name: src.name, desc: src.desc, aspect: src.aspect, refId: match ? match.id : '',
     prompt: src.prompt, negative: src.negative, status: src.status, origin: 'copied',
     imageFile, imageMime, imageAt: imageFile ? now() : 0, audioFile, audioMime, audioAt: audioFile ? now() : 0,
-    voice: src.voice, ttsText: src.ttsText, refIds: [], refFiles: [],
+    voice: src.voice, voiceTempo: src.voiceTempo, ttsText: src.ttsText, refIds: [], refFiles: [],
     source: { projectId: source.id, projectName: source.name, assetId: src.id },
     createdAt: now(), updatedAt: now(),
   };
@@ -881,13 +892,13 @@ async function translatePromptText(ctx, { text, target }) {
  * 模板在宿主侧渲染：{{title}} / {{duration}} / {{aspect}} / {{refs}} / {{voices}} / {{maxWords}}；
  * 原文作为 user 消息单独附上，所以模板里不用再写一遍。
  */
-async function optimizePromptText(ctx, { text, settings, vars }) {
-  const input = str(text).trim();
+async function optimizePromptText(ctx, { text, settings, vars, guideNumber }) {
+  const input = layoutPrompt(str(text).trim(), 0);
   if (!input) throw new Error('参考提示词为空，没有可优化的内容');
   if (input.length > 8000) throw new Error('参考提示词太长（上限 8000 字），先精简再优化');
   const tpl = promptFor(settings || {}, 'shotOptimize');
   const system = renderTemplate(tpl, Object.assign({ maxWords: 220 }, vars || {}));
-  const userText = '参考提示词原文（只改写法：不换戏、不加人物、不改台词、不改 <Picture N> 的对应关系）：\n\n' + input;
+  const userText = rewriteGuide + '\n参考提示词原文：\n\n' + input;
   const r = await askDefaultModel(ctx, {
     system, promptFor: () => userText, maxTokens: 16000, temperature: 0.5,
   });
@@ -898,7 +909,9 @@ async function optimizePromptText(ctx, { text, settings, vars }) {
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .trim();
   if (!out) throw new Error('默认模型没有返回优化稿');
-  return { text: out };
+  const issue = rewriteIssue(input, out);
+  if (issue) throw new Error(issue);
+  return { text: layoutPrompt(out, guideNumber || 0) };
 }
 
 
@@ -1453,6 +1466,12 @@ export function apply(ctx) {
       return '自动完善：完成 ' + arr(r.done).length + ' 步' + (done ? '（' + done + '）' : '')
         + (arr(r.failed).length ? '；失败 ' + arr(r.failed).map((f) => f.label + ' — ' + f.message).join('；') : '');
     }
+    if (job.kind === 'shots') {
+      return '第' + num(r.sceneNo, 0) + '场 ' + str(r.sceneHeading)
+        + '：生成 ' + num(r.shots, 0) + ' 段分镜'
+        + (num(r.replaced, 0) ? '，替换掉原来的 ' + r.replaced + ' 段' : '')
+        + (num(r.split, 0) ? '；按切点拆出 ' + r.split + ' 段' : '');
+    }
     if (job.kind === 'final') {
       return '成片：' + (r.file || '') + ' · ' + (r.duration || 0) + ' 秒'
         + (r.srt ? '｜字幕 ' + r.srt + (r.burned ? '（已烧录）' : '（外挂）') : '')
@@ -1557,6 +1576,25 @@ export function apply(ctx) {
         }));
       return { job: publicJob(job) };
     },
+    /**
+     * 单场生成分镜（0.41）：分场剧本每一场场头的「生成分镜」按钮。
+     * 只动这一场：一场可出一段或多段，每段可多镜头；这一场原来的段被替换，别的场不受影响。
+     */
+    async sceneShots(args) {
+      const projectId = str(args && args.projectId);
+      const p = await store.readProject(projectId);
+      if (!p) throw new Error('项目不存在');
+      const ep = currentEpisode(p, str(args && args.episodeId));
+      const sceneId = str(args && args.sceneId);
+      const scene = arr(ep.script && ep.script.scenes).find((s) => s.id === sceneId);
+      if (!scene) throw new Error('分场不存在: ' + sceneId);
+      if (!str(scene.body).trim()) throw new Error('这一场还是空的：先写正文再生成分镜');
+      const cap = await defaultModelCapability(ctx);
+      if (!cap.ok) throw new Error('生成分镜需要 DSH 默认模型：请先在 DSH 里选择一个文本模型');
+      const job = startJob('shots', { projectId, episodeId: ep.id, targetId: sceneId },
+        (j) => generateSceneShots(store, { projectId, episodeId: ep.id, sceneId, askModel, job: j }));
+      return { job: publicJob(job) };
+    },
     async h3Info() {
       const cap = await defaultModelCapability(ctx);
       const out = {
@@ -1651,6 +1689,7 @@ export function apply(ctx) {
         : '';
       const voiceCount = shot ? (arr(shot.voiceIds).length || (shot.voiceId ? 1 : 0)) : '';
       return optimizePromptText(ctx, {
+        guideNumber: shot?.spaceRefId ? arr(shot.refIds).indexOf(shot.spaceRefId) + 1 : 0,
         text: str(args && args.text),
         settings,
         vars: {
@@ -2527,7 +2566,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_import_novel',
-      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集。导入后按「提示词设置」跑完整条流水线：剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜 → 分镜完善（默认七步全跑；stages 传数组就只跑其中几步，stages=[] 只导入不生成）。剧本阶段把整本小说改写成 Markdown 剧本（## 第N集 / ### 第N场），立项 / 设定集读它，资产库从设定集建卡，分场剧本按「分场剧本」模板整理它，分镜按「分镜」模板把每个分场拆成多个镜头（一段一个镜头）。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。默认等流水线跑完返回；wait:false 只排队并返回 jobId。',
+      description: '导入小说全文，按「第N章 / Chapter N」分章；默认每一章建一集。导入后按「提示词设置」跑完整条流水线：剧本 → 立项 → 设定集 → 资产库 → 分场剧本 → 分镜 → 分镜完善（默认七步全跑；stages 传数组就只跑其中几步，stages=[] 只导入不生成）。剧本阶段把整本小说改写成 Markdown 剧本（## 第N集 / ### 第N场），立项 / 设定集读它，资产库从设定集建卡，分场剧本直接从剧本拆成结构化的场（正文、场数照抄剧本，不再二次改写，也不调模型），分镜按「分镜」模板把每个分场拆成多个镜头（段内可切镜，每段最多11秒）。可选传画风（styleId，或直接给 style 描述；写进设定集的视觉总锚，也就是立项里的「画风」）与画幅（aspect）。默认等流水线跑完返回；wait:false 只排队并返回 jobId。',
       parameters: {
         type: 'object',
         properties: {
@@ -2599,7 +2638,7 @@ export function apply(ctx) {
     },
     {
       name: 'sdp_autofill',
-      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：剧本 / 立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 七步全跑；只传其中几项（如 ["screenplay"]）就只改那几步。剧本阶段把整本小说按「提示词设置 → 整本剧本」写成一份 Markdown 剧本（## 第N集 / ### 第N场）；立项、设定集读这份剧本（并附全本集索引）；资产库从设定集建卡；分场剧本按「分场剧本」模板把剧本里这一集整理成结构化的场（场数与剧本一致）；分镜段按「分镜」模板把每个分场拆成多个镜头，一段就是一个镜头（提示词里写了多个机位会自动按切点拆开）；分镜完善逐段按「分镜完善」模板改写。没有小说原文的集直接把已有分场整理成剧本。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
+      description: '用 DSH 文本模型 + 提示词设置，把项目自动完善一遍：剧本 / 立项 / 设定集 / 资产库 / 分场剧本 / 分镜段 / 分镜完善。stages 不传 = 七步全跑；只传其中几项（如 ["screenplay"]）就只改那几步。剧本阶段把整本小说按「提示词设置 → 整本剧本」写成一份 Markdown 剧本（## 第N集 / ### 第N场）；立项、设定集读这份剧本（并附全本集索引）；资产库从设定集建卡；分场剧本直接从剧本拆出来——正文、场数、场头都照抄剧本，不再二次改写也不调模型，改完剧本重跑一次就跟上；剧本里没有这一集的分场时才按「分场剧本」模板写；分镜段按「分镜」模板按内容生成分镜段，短场一段，段内可含多个镜头，每段总长不超过11秒；分镜完善逐段按「分镜完善」模板改写。没有小说原文的集直接把已有分场整理成剧本。资产库阶段只补文字提示词，不自动出图；场景卡还会固定补 3 张标准机位卡（平视图 / 对向反向平视回望图 / 90°垂直正俯上帝视角），旧版 5 张机位自动升级。默认等任务跑完返回；wait:false 只排队。',
       parameters: {
         type: 'object',
         properties: {

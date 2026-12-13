@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { apply, voiceStyleOf } from '../index.js';
+import { apply, voiceStyleOf, voiceTtsParams } from '../index.js';
 import { loadH3Skill } from '../h3.js';
 import {
   createStore, splitChapters, buildExportText, checkStage, assetCodeMap, cleanVoiceText,
@@ -378,6 +378,15 @@ assert.equal(imageSizeForAspect('9:16', '768x1024'), '768x1024');
     assert.match(voiceStyle, /语速适中偏慢/);
     assert.doesNotMatch(voiceStyle, /VO-ZJJ|108 Hz|seed|calm\.wav/, 'production metadata stays out of the TTS style');
     // 0.37.1 新卡片格式：声部 / 气口与尾音直接可读，不再依赖 F0 与箭头
+    const slowCard = {kind:'voice',prompt:'音色风格：中性声，舒缓均匀。\n语速基准：4.0 字/秒'};
+    const params = voiceTtsParams(slowCard,{});
+    assert.equal(params.speed,0.74);
+    assert.equal(voiceTtsParams({...slowCard,voiceTempo:1},{}).speed,0.62);
+    assert.equal(voiceTtsParams({...slowCard,voiceTempo:1.3},{}).speed,0.8);
+    assert.equal(voiceTtsParams({prompt:'自然'},{}).speed,undefined);
+    assert.equal(voiceTtsParams({prompt:'语速基准：6.5 字/秒'},{}).speed,1);
+    const savedCard=normalizeProject({assets:[{...slowCard,voiceTempo:1.1}]}).assets[0];
+    assert.equal(savedCard.voiceTempo,1.1);
     const voiceStyle2 = voiceStyleOf({
       prompt: [
         '性别/年龄: 女 / 28岁', '声部: 女中高音', '音色关键词: 清亮、气声轻',
@@ -766,7 +775,8 @@ if (videoBytes && audioBytes) {
   };
   try {
     async function waitJobRpc(jobId, ms) {
-      const deadline = Date.now() + (ms || 40000);
+      // 真机（Termux）在高负载下跑视频批处理会超过 40 秒；给足 90 秒再判超时。
+      const deadline = Date.now() + (ms || 90000);
       while (Date.now() < deadline) {
         const r = await rpc('jobGet', { jobId });
         if (r.job.status !== 'running') return r.job;
@@ -916,6 +926,17 @@ if (videoBytes && audioBytes) {
     assert.equal(/No speech, no voice-over/i.test(voicedPrompt), false, 'voiced shot must not forbid speech');
     assert.equal(/Dialogue is recorded separately/i.test(voicedPrompt), false, 'voiced shot must not say post-dub');
 
+    await store.mutateProject(pid, p=>{
+      p.episodes[0].shots[1].videoPrompt='The off-screen narrator (S1) says: <d>[Chinese] 等等。</d>';
+    });
+    const narrBatch=await rpc('videoBatch',{projectId:pid,episodeId:project.episodes[0].id,shotIds:[shotB.id],force:true});
+    const narrJob=await waitJobRpc(narrBatch.job.id);
+    assert.equal(narrJob.status,'done');
+    const narrBody=videoBodies.at(-1);
+    assert.equal(narrBody.audios.length,1);
+    assert.match(narrBody.prompt,/Narration is off-screen Mandarin/);
+    assert.doesNotMatch(narrBody.prompt,/no narration|no voice-over|by the on-screen subject/i);
+    await store.mutateProject(pid,p=>{p.episodes[0].shots[1].videoPrompt=shotB.videoPrompt;});
     const ttsBlocked = await run('sdp_shot_tts', { projectId: pid, episodeId: project.episodes[0].id, shotIds: [shotB.id] });
     assert.match(ttsBlocked.text, /模型自己出声/, 'batch dubbing skips the voiced shot');
     assert.equal(((await store.readProject(pid)).episodes[0].shots[1].audioFile || ''), '', 'voiced shot gets no dub');
@@ -1077,7 +1098,8 @@ for (const key of ['brief', 'bible', 'script', 'shots', 'shotOptimize', 'assetSy
 }
 assert.ok(promptMeta.defaults.brief.includes('{{projectName}}'), 'builtin brief prompt keeps its variables');
 assert.ok(promptMeta.defaults.assetVoice.includes('音色'), 'builtin voice rule present');
-assert.ok(promptMeta.defaults.assetVoice.includes('20–26 个汉字'), 'builtin voice rule asks for a 6–10s sample');
+assert.ok(promptMeta.defaults.assetVoice.includes('4–6 秒'));
+assert.ok(promptMeta.defaults.assetVoice.includes('20–26 个汉字'), 'builtin voice rule keeps 20–26 characters');
 // 音色卡的补词 prompt 不混入生图口径（参考图 / 视觉总锚），并要求只输出成品卡
 const voiceBuild = buildAssetPrompt({
   settings: {}, kind: 'voice', name: '林小满', desc: '女声，中低音，气声多',
@@ -1173,8 +1195,14 @@ const optEp = (await store.readProject(pid)).episodes[0];
 const optShot = optEp.shots[0];
 const beforeOpt = optShot.videoPrompt;
 fillCalls.length = 0;
+const unsafeOpt = mockRes();
+await routes.find((r) => r.path.endsWith('/rpc')).handler(mockReq({
+  body: Buffer.from(JSON.stringify({ method: 'optimizePrompt', args: { text: '<Picture 1> <d>[Chinese] 等等。</d>' } })),
+}), unsafeOpt);
+assert.equal(unsafeOpt.statusCode, 400);
+assert.match(unsafeOpt.body, /保留原稿/);
 const opt = await rpc('optimizePrompt', {
-  text: beforeOpt, projectId: pid, episodeId: optEp.id, shotId: optShot.id,
+  text: 'A quiet room.', projectId: pid, episodeId: optEp.id, shotId: optShot.id,
 });
 assert.equal(opt.text, 'FILLED BY DEFAULT MODEL', 'optimize returns the model text');
 const optCall = fillCalls[fillCalls.length - 1];
@@ -1591,6 +1619,78 @@ console.log('h3 novel generation ok');
   ap2 = await store.readProject(apid);
   assert.ok(!ap2.assets.some((a) => a.parentId === charId), 'character variants deleted with the character');
   console.log('variant cards ok');
+}
+
+// 0.41：分场剧本场头「生成分镜」——只替换这一场，别的场原样保留；短场一段，段内可切镜
+{
+  const sp = await run('sdp_create_project', { name: '单场分镜' });
+  const spid = sp.projectId;
+  const spBefore = await store.readProject(spid);
+  const spEp = spBefore.episodes[0];
+  await run('sdp_update_episode', {
+    projectId: spid, episodeId: spEp.id,
+    script: {
+      scenes: [
+        { id: 'sc_a', heading: '第1场 夜·卧室', body: '李阳躺在床上刷手机，拇指划过屏幕，界面上的数字从 03 跳到 02。' },
+        { id: 'sc_b', heading: '第2场 日·客厅', body: '母亲把字条压在水杯下面，转身看向门口。' },
+      ],
+    },
+    shots: [
+      { id: 'sh_old_a', sceneId: 'sc_a', duration: 5, videoPrompt: 'OLD-A 这一场旧的段，会被替换。' },
+      { id: 'sh_keep_b', sceneId: 'sc_b', duration: 6, videoPrompt: 'KEEP-B 客厅：母亲把手收回。' },
+    ],
+  });
+  const sceneShotsJson = JSON.stringify({
+    shots: [
+      { title: '手机光', duration: 11, videoPrompt: '[Shot 1] Close-up of the phone lighting his face. <d>[Chinese] 怎么又回来了？</d> [Shot 2] At 00:05.000, 镜头切到半掩的房门。' },
+    ],
+  });
+  let sceneShotsSystem = '';
+  hostLlm = {
+    resolveModelInfo: async () => ({ provider: 'deepseek', id: 'deepseek-chat', name: 'DeepSeek', inputModalities: ['text'] }),
+    prepareCall: async (config) => ({
+      config,
+      stream: (options) => (async function* () {
+        sceneShotsSystem = String(options.system || '');
+        yield { type: 'text-delta', index: 0, text: sceneShotsJson };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })(),
+    }),
+  };
+  const startedScene = await rpc('sceneShots', { projectId: spid, episodeId: spEp.id, sceneId: 'sc_a' });
+  assert.ok(startedScene.job && startedScene.job.id, 'sceneShots returns a job');
+  let sceneJob = null;
+  for (let i = 0; i < 100; i += 1) {
+    sceneJob = (await rpc('jobGet', { jobId: startedScene.job.id })).job;
+    if (sceneJob.status !== 'running') break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(sceneJob.status, 'done', 'scene shots job done: ' + sceneJob.error);
+  assert.equal(sceneJob.result.sceneNo, 1, 'result names the scene');
+  assert.equal(sceneJob.result.shots, 1, 'two cameras share one segment');
+  assert.equal(sceneJob.result.replaced, 1, 'the old shot of this scene was replaced');
+  const spAfter = await store.readProject(spid);
+  const spAfterEp = spAfter.episodes[0];
+  assert.equal(spAfterEp.stage, 'shots', 'episode moves to the shots stage');
+  const aShots = spAfterEp.shots.filter((x) => x.sceneId === 'sc_a');
+  const bShots = spAfterEp.shots.filter((x) => x.sceneId === 'sc_b');
+  assert.equal(aShots.length, 1, 'short scene gets one segment');
+  assert.equal(bShots.length, 1, 'other scenes keep their shots');
+  assert.equal(bShots[0].id, 'sh_keep_b', 'other scene shots are untouched');
+  assert.equal(spAfterEp.shots[0].sceneId, 'sc_a', 'new shots take the old slot instead of appending after later scenes');
+  assert.ok(!spAfterEp.shots.some((x) => x.id === 'sh_old_a'), 'the replaced shot is gone');
+  assert.match(aShots[0].videoPrompt, /\[Shot 2\].*镜头切到/);
+  assert.equal(aShots[0].duration,11);
+  assert.match(sceneShotsSystem, /第 1\/2 场/, 'the shots template sees this scene index and count');
+  console.log('scene shots ok');
+
+  hostLlm = null;
+  const sceneNoModel = mockRes();
+  await routes.find((r) => r.path.endsWith('/rpc')).handler(mockReq({
+    body: Buffer.from(JSON.stringify({ method: 'sceneShots', args: { projectId: spid, episodeId: spAfterEp.id, sceneId: 'sc_b' } })),
+  }), sceneNoModel);
+  assert.equal(sceneNoModel.statusCode, 400, 'sceneShots without a default model fails');
+  assert.match(JSON.parse(sceneNoModel.body).error, /默认模型/, 'error names the missing model');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

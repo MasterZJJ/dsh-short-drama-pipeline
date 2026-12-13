@@ -127,15 +127,143 @@ api.S.stage = 'screenplay';
 const spEdit = render('stage screenplay');
 if (!spEdit.includes('《门缝里的字条》剧本')) throw new Error('screenplay text must render');
 if (!spEdit.includes('sdp-md-src')) throw new Error('screenplay editor missing');
-if (!spEdit.includes('重新生成')) throw new Error('screenplay regenerate action missing');
+// 0.45：卡头按钮固定叫「生成剧本」，点了先弹窗（提示词在弹窗里改），不再一点就生成。
+if (!spEdit.includes('生成剧本')) throw new Error('screenplay generate action missing');
+if (spEdit.includes('重新生成')) throw new Error('screenplay card must not keep the old regenerate label');
+api.S.prompts = {
+  prompts: { screenplay: '自定义剧本：{{chapterText}}' },
+  defaults: { screenplay: '内置剧本：把这一章写成剧本。' },
+  placeholders: { screenplay: ['chapterText'] },
+  keys: ['screenplay'],
+};
+const spGenBtn = elementLog.filter((el) => el && el.type === 'button'
+  && el.props && el.props.children === '生成剧本' && typeof el.props.onClick === 'function').pop();
+if (!spGenBtn) throw new Error('screenplay generate button missing');
+spGenBtn.props.onClick();
+if (api.S.modal !== 'screenplayGen') throw new Error('screenplay generate must open the prompt dialog');
+// 0.46.1：导入小说排在最左、打开窗口默认选中它。
+if (api.S.spGenTab !== 'novel') throw new Error('screenplay dialog must open on the import tab');
+const spGenDialog = render('modal screenplay import first');
+if (!spGenDialog.includes('导入并生成剧本')) throw new Error('screenplay dialog must land on the import tab');
+if (spGenDialog.indexOf('导入小说') > spGenDialog.indexOf('剧本提示词')) {
+  throw new Error('import tab must sit left of the prompt tab');
+}
+// 提示词页只要「提示词可读可改」：范围 / 覆盖说明 / 存储说明都不再占位。
+api.S.spGenTab = 'prompt';
+const spGenPrompt = render('modal screenplay prompt tab');
+for (const label of ['提示词设置 → 整本剧本', '自定义剧本', '{{chapterText}}', '填入内置默认']) {
+  if (!spGenPrompt.includes(label)) throw new Error('screenplay generate dialog missing: ' + label);
+}
+for (const gone of ['全部集', '仅第 1 集', '范围', '这份剧本已经有内容', 'settings.json 里']) {
+  if (spGenPrompt.includes(gone)) throw new Error('screenplay prompt tab must not render: ' + gone);
+}
+// 没有剧本（这里清空）时点一次就发 autoFill——固定全部集，只跑剧本这一步。
+const spGenSavedText = api.S.project.screenplay.text;
+api.S.project.screenplay.text = '';
+const spGenDialogEmpty = render('modal screenplay generate from scenes');
+if (!spGenDialogEmpty.includes('按已有分场整理成剧本')) throw new Error('no-novel screenplay hint missing');
+const spGenRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成剧本' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!spGenRun) throw new Error('screenplay generate dialog needs its primary action');
+const fetchBeforeGen = sandbox.fetch;
+const genCalls = [];
+sandbox.fetch = async (url, opts) => {
+  const call = JSON.parse(opts.body);
+  genCalls.push(call);
+  const payload = call.method === 'projectSave' ? { rev: 1 } : { job: null };
+  return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+};
+await spGenRun.props.onClick();
+sandbox.fetch = fetchBeforeGen;
+api.S.project.screenplay.text = spGenSavedText;
+const spGenCall = genCalls.find((c) => c.method === 'autoFill');
+if (!spGenCall) throw new Error('screenplay generate must call autoFill');
+if (JSON.stringify(spGenCall.args.stages) !== '["screenplay"]') throw new Error('screenplay generate must run only the screenplay stage');
+if (spGenCall.args.scope !== 'all') throw new Error('screenplay generate must cover every episode');
+if (api.S.modal !== null) throw new Error('screenplay generate must close the dialog when it starts');
+api.S.prompts = null;
 api.S.spMode = 'preview';
 const spPreview = render('stage screenplay preview');
 if (!spPreview.includes('class="sdp-md"') || !spPreview.includes('第1场')) throw new Error('screenplay preview missing');
 api.S.spMode = 'edit';
 const spText = api.S.project.screenplay.text;
 api.S.project.screenplay.text = '';
+// 0.46.1：没有剧本时卡片头也只剩一个「生成剧本」——导入小说是弹窗里最左、默认选中的 tab。
+elementLog.length = 0;
 const spEmpty = render('stage screenplay empty');
-if (!spEmpty.includes('生成整本剧本')) throw new Error('screenplay empty state missing');
+if (!spEmpty.includes('生成剧本')) throw new Error('scenes-only project must offer screenplay generation');
+if (elementLog.some((el) => el && el.type === 'button'
+  && el.props && el.props.children === '导入小说')) {
+  throw new Error('screenplay card must not keep a separate import button');
+}
+// 0.48.2：空剧本时卡片里直接摊开输入框——粘贴 / 手打就能落成剧本，不用先导入小说。
+const spEmptyEditor = elementLog.find((el) => el && el.type === 'textarea'
+  && el.props && String(el.props.className || '').includes('sdp-md-src'));
+if (!spEmptyEditor) throw new Error('empty screenplay must still show the editor');
+if (spEmptyEditor.props.value !== '') throw new Error('empty screenplay editor must start empty');
+const spEmptyPlaceholder = String(spEmptyEditor.props.placeholder || '');
+for (const label of ['第1集', '第1场', '停手后自动保存']) {
+  if (!spEmptyPlaceholder.includes(label)) throw new Error('empty screenplay placeholder missing: ' + label);
+}
+// 切预览时空剧本仍给导入 / 生成的引导；编辑模式才摊输入框。
+api.S.spMode = 'preview';
+const spEmptyPreview = render('stage screenplay empty preview');
+if (spEmptyPreview.includes('sdp-md-src')) throw new Error('preview must not render the screenplay editor');
+if (!spEmptyPreview.includes('导入小说，生成剧本')) throw new Error('preview empty must keep the import guidance');
+api.S.spMode = 'edit';
+const spEmptyGen = elementLog.find((el) => el && el.props && el.props.children === '生成剧本'
+  && typeof el.props.onClick === 'function');
+if (!spEmptyGen) throw new Error('screenplay empty state generate button missing');
+spEmptyGen.props.onClick();
+if (api.S.modal !== 'screenplayGen' || api.S.spGenTab !== 'novel') {
+  throw new Error('scenes-only project must open the dialog on the import tab');
+}
+// 导入小说：弹窗第一个 tab，只跑「剧本」一步；正文从 S.novelText 带进来（关窗再打开不用重贴）。
+api.S.spGenTab = 'novel';
+api.S.novelText = '第一章 夜。林小满推开门，门缝下有一张字条。';
+const spImport = render('modal screenplay import tab');
+for (const label of ['剧本提示词', '导入小说', '导入并生成剧本', '小说全文', '选择 TXT / MD 文件']) {
+  if (!spImport.includes(label)) throw new Error('screenplay import tab missing: ' + label);
+}
+if (spImport.includes('sdp-autofill')) throw new Error('screenplay import must not expose the seven-stage panel');
+const modalRun = elementLog.filter((el) => el && el.type === 'button'
+  && el.props && el.props.children === '导入并生成剧本' && typeof el.props.onClick === 'function').pop();
+if (!modalRun) throw new Error('screenplay import tab action missing');
+const fetchBefore = sandbox.fetch;
+const rpcCalls = [];
+sandbox.fetch = async (url, opts) => {
+  const call = JSON.parse(opts.body);
+  rpcCalls.push(call);
+  const payload = call.method === 'novelImport'
+    ? { project: api.S.project, chapters: [{ index: 1, title: '第一章', text: '正文' }], created: 1, job: null }
+    : { projects: api.S.projects };
+  return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+};
+await modalRun.props.onClick();
+sandbox.fetch = fetchBefore;
+const importCall = rpcCalls.find((c) => c.method === 'novelImport');
+if (!importCall) throw new Error('import action must call novelImport');
+if (JSON.stringify(importCall.args.stages) !== '["screenplay"]') throw new Error('screenplay import must run only the screenplay stage');
+if (importCall.args.scope !== 'all') throw new Error('screenplay import must cover every imported episode');
+if (importCall.args.createEpisodes !== true) throw new Error('screenplay import must create episodes per chapter');
+if (importCall.args.id !== demo.id) throw new Error('screenplay import must target the open project');
+// 宿主返回的 project 经过 JSON 编解码（api() 解析响应体），跟本地 demo 不是同一个对象；后面的用例还在改 demo，换回来。
+api.S.project = demo;
+api.S.episodeId = demo.episodes[0].id;
+api.S.modal = null;
+api.S.spGenTab = null;
+// 已经导入过小说：空态同样只有一个「生成剧本」，换小说去弹窗的「导入小说」页。
+api.S.project.novel = { chapters: [{ index: 1, title: '第一章', text: '正文' }] };
+elementLog.length = 0;
+const spEmptyNovel = render('stage screenplay empty with novel');
+if (!spEmptyNovel.includes('生成剧本')) throw new Error('imported novel must offer screenplay generation');
+if (elementLog.some((el) => el && el.type === 'button'
+  && el.props && el.props.children === '导入小说')) {
+  throw new Error('imported novel must not add a second import entry on the card');
+}
+if (!spEmptyNovel.includes('「导入小说」页')) throw new Error('empty state must point at the import tab');
+api.S.project.novel = null;
 api.S.project.screenplay.text = spText;
 
 api.S.stage = 'shots';
@@ -302,6 +430,7 @@ if (!refOn.includes('sdp-refchip is-on')) throw new Error('selected reference mu
 demo.assets[6].audioFile = 'demo.mp3';
 api.S.assetOpen = demo.assets[6].id; // demo 第 7 张是声音卡
 const voiceEditor = render('assets voice editor');
+if (!voiceEditor.includes('音色卡语速') || !voiceEditor.includes('1.2×')) throw new Error('missing voice tempo control');
 if (voiceEditor.includes('sdp-refpick')) throw new Error('voice card must not offer reference images');
 if (voiceEditor.includes('上传参考图')) throw new Error('voice card must not offer reference upload');
 if (!voiceEditor.includes('声音卡不需要参考图')) throw new Error('voice no-ref hint missing');
@@ -351,7 +480,133 @@ if (!stamped.includes('sdp-acard-meta')) throw new Error('stamp row must host th
 if (!assetHtml.includes('分镜')) throw new Error('storyboard asset filter/kind missing');
 if (!assetHtml.includes('一键生成全部')) throw new Error('generate-all button missing');
 if (!assetHtml.includes('全部重生成')) throw new Error('regenerate-all button missing');
+// 0.46.4：资产库卡头撤掉「全部资产画幅跟随项目」，其余入口不动
+if (assetHtml.includes('全部资产画幅跟随项目')) throw new Error('sync-all-aspect button must be gone');
+if (!assetHtml.includes('补齐设定集资产卡')) throw new Error('assets sync button must stay');
+if (!assetHtml.includes('从其他项目导入')) throw new Error('assets import button must stay');
 if (!assetHtml.includes('<audio')) throw new Error('asset audio player missing');
+
+// 0.47：补齐设定集资产卡改成「生成资产卡」窗口（素材 / 资产提示词两个 tab + 确认），
+// 执行宿主 autoFill 的 assets 阶段——建缺的卡、补空提示词、给每张场景卡建 3 张标准机位变体卡。
+api.S.stage = 'assets';
+api.S.jobs = [];
+api.S.prompts = {
+  prompts: { assetSystem: '自定义资产通用指令：{{styleAnchor}}' },
+  defaults: { assetSystem: '内置资产通用指令。', assetScene: '内置场景规则。' },
+  placeholders: { assetSystem: ['styleAnchor'], assetScene: [] },
+  keys: ['assetSystem', 'assetScene'],
+};
+elementLog.length = 0;
+render('assets gen entry');
+const assetSyncBtn = elementLog.filter((el) => el && el.props
+  && el.props.children === '补齐设定集资产卡' && typeof el.props.onClick === 'function').pop();
+if (!assetSyncBtn) throw new Error('assets sync button missing');
+if (assetSyncBtn.props.disabled) throw new Error('assets sync must open its dialog even when no card is missing');
+assetSyncBtn.props.onClick();
+if (api.S.modal !== 'assetGen') throw new Error('assets sync must open the generate dialog');
+if (api.S.genTabAsset !== 'source') throw new Error('assets dialog must open on the source tab');
+const assetSourceFirst = render('modal assets source first');
+if (assetSourceFirst.indexOf('素材') > assetSourceFirst.indexOf('资产提示词')) {
+  throw new Error('assets source tab must sit left of the prompt tab');
+}
+for (const label of ['设定集（角色 / 场景 / 道具 / 声音）', '角色 2 · 场景 3 · 道具 1 · 声音 1', '场景机位', '平视图', '对向反向平视回望图', '90° 垂直正俯上帝视角']) {
+  if (!assetSourceFirst.includes(label)) throw new Error('assets source tab missing: ' + label);
+}
+// 资产阶段不读剧本正文：素材页不出现「正文预览」与「素材范围」那句剧本说明。
+if (assetSourceFirst.includes('正文预览（只读）')) throw new Error('assets source tab must not preview the screenplay');
+if (assetSourceFirst.includes('剧本正文')) throw new Error('assets source tab must not list the screenplay as its source');
+const assetGenRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成资产卡' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!assetGenRun || assetGenRun.props.disabled) throw new Error('assets source tab needs an enabled generate action');
+const assetGenCalls = [];
+const assetGenFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  const { method, args } = JSON.parse(opts.body);
+  assetGenCalls.push({ method, args });
+  const body = method === 'autoFill'
+    ? { job: { id: 'job_test_assets', kind: 'autofill', status: 'running', progress: 0, message: '第 1/1 步 · 资产库', projectId: demo.id } }
+    : { ok: true };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+api.S.jobs = [];
+await assetGenRun.props.onClick({});
+sandbox.fetch = assetGenFetch;
+const assetGenRpc = assetGenCalls.find((c) => c.method === 'autoFill');
+if (!assetGenRpc) throw new Error('assets dialog action must call autoFill');
+if (JSON.stringify(assetGenRpc.args.stages) !== JSON.stringify(['assets'])) {
+  throw new Error('assets dialog must run only the assets stage');
+}
+if (assetGenRpc.args.projectId !== demo.id) throw new Error('assets dialog must target the open project');
+if (api.S.modal !== null) throw new Error('assets generate must close the dialog when it starts');
+if (!(api.S.jobs || []).some((j) => j.kind === 'autofill' && j.id === 'job_test_assets')) {
+  throw new Error('assets job must be tracked');
+}
+api.S.jobs = [];
+// 提示词页：通用指令 + 会用到的那几条资产规则，和「提示词设置 → 资产库」是同一份。
+api.S.modal = 'assetGen';
+api.S.genTabAsset = 'prompt';
+elementLog.length = 0;
+const assetPromptTab = render('modal assets prompt');
+for (const label of ['资产提示词', '通用指令', '角色', '场景', '场景机位', '道具', '音色', '自定义资产通用指令', '{{styleAnchor}}', '填入内置默认']) {
+  if (!assetPromptTab.includes(label)) throw new Error('assets prompt tab missing: ' + label);
+}
+const assetKindScene = elementLog.filter((el) => el && el.type === 'button' && el.props
+  && el.props.children === '场景' && typeof el.props.onClick === 'function').pop();
+if (!assetKindScene) throw new Error('assets prompt tab needs the scene kind chip');
+assetKindScene.props.onClick();
+if (api.S.assetGenKey !== 'assetScene') throw new Error('asset prompt chip must switch the prompt key');
+const assetScenePrompt = render('modal assets prompt scene');
+if (!assetScenePrompt.includes('内置场景规则。')) throw new Error('asset prompt tab must switch to the scene prompt');
+// 已有空提示词的卡：先要一次确认，别把「补提示词」直接写进去。
+const assetPromptSaved = demo.assets[0].prompt;
+demo.assets[0].prompt = '';
+api.S.modal = 'assetGen';
+api.S.genTabAsset = 'source';
+const assetArmedTab = render('modal assets confirm');
+if (!assetArmedTab.includes('已有 1 张卡还没有提示词')) throw new Error('assets dialog must warn about empty prompts');
+const assetArmedRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成资产卡' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+const assetArmedCalls = [];
+const assetArmedFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  assetArmedCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+await assetArmedRun.props.onClick({});
+sandbox.fetch = assetArmedFetch;
+if (assetArmedCalls.some((c) => c.method === 'autoFill')) throw new Error('empty prompts must ask for confirmation first');
+demo.assets[0].prompt = assetPromptSaved;
+// 设定集没有条目时拦住，并给「去设定集」。
+const bibleGenSaved = {
+  characters: demo.bible.characters, scenes: demo.bible.scenes,
+  props: demo.bible.props, voices: demo.bible.voices,
+};
+demo.bible.characters = [];
+demo.bible.scenes = [];
+demo.bible.props = [];
+demo.bible.voices = [];
+api.S.modal = 'assetGen';
+api.S.genTabAsset = 'source';
+const assetNoBible = render('modal assets no bible');
+if (!assetNoBible.includes('设定集里还没有角色 / 场景 / 道具 / 声音条目')) throw new Error('assets dialog must explain the missing bible');
+if (!assetNoBible.includes('去设定集')) throw new Error('assets dialog must offer the bible page');
+const assetNoBibleRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成资产卡' && typeof el.props.onClick === 'function').pop();
+if (!assetNoBibleRun || !assetNoBibleRun.props.disabled) throw new Error('assets generate must be disabled without bible entries');
+Object.assign(demo.bible, bibleGenSaved);
+ctx.locale.getLocale = () => ({ locale: 'en' });
+api.S.modal = 'assetGen';
+api.S.genTabAsset = 'source';
+elementLog.length = 0;
+render('modal assets en');
+if (!elementLog.some((el) => el && el.props && el.props.children === 'Generate asset cards')) {
+  throw new Error('English asset generate action missing');
+}
+ctx.locale.getLocale = () => ({ locale: 'zh' });
+api.S.modal = null;
+api.S.prompts = null;
 
 // 0.24：变体卡（kind=variant + parentId；场景 = 角度，道具 = 角度 / 状态）
 const sceneCard = demo.assets.find((a) => a.kind === 'scene');
@@ -620,8 +875,45 @@ if (!shotsMedia.includes('<video')) throw new Error('shot video element missing'
 if (!shotsMedia.includes('sdp-shotrail-thumb')) throw new Error('left rail video thumb missing');
 if (!shotsMedia.includes('已生成')) throw new Error('left rail done state missing');
 if (!shotsMedia.includes('一键生成全部')) throw new Error('batch generate button missing');
+if (!shotsMedia.includes('一键优化全部')) throw new Error('batch optimize button missing');
+if (!shotsMedia.includes('sdp-shotrail-acts')) throw new Error('rail action row missing');
+if (!shotsMedia.includes('sdp-shotrail-headline')) throw new Error('rail title row missing');
+if (shotsMedia.indexOf('一键优化全部') > shotsMedia.indexOf('一键生成全部')) throw new Error('optimize-all must sit before generate-all');
 if (!shotsMedia.includes('清除视频')) throw new Error('clear-video action missing');
 if (shotsMedia.includes('生成片段')) throw new Error('clips stage must be gone');
+
+// 0.48.1 一键优化全部：队列只收有正文的段（空段跳过、不算失败），顺序同列表。
+const optQueue = api.shotOptimizeQueue({ shots: [
+  { id: 's1', videoPrompt: '  a  ' },
+  { id: 's2', videoPrompt: '' },
+  { id: 's3', videoPrompt: 'b' },
+] });
+if (optQueue.length !== 2) throw new Error('optimize queue must skip empty prompts');
+if (optQueue[0].id !== 's1' || optQueue[0].text !== 'a' || optQueue[1].id !== 's3') throw new Error('optimize queue order/text wrong');
+if (api.shotOptimizeQueue({ shots: [] }).length !== 0) throw new Error('empty episode must give an empty optimize queue');
+
+// 循环：空段跳过、单段失败继续下一段、段间可停（模型调用不能中断）。
+const optEp = { shots: [
+  { id: 'o1', videoPrompt: 'a' },
+  { id: 'o2', videoPrompt: '' },
+  { id: 'o3', videoPrompt: 'c' },
+  { id: 'o4', videoPrompt: 'd' },
+] };
+const optSeen = [];
+const optProgress = [];
+const optStats = await api.runOptimizeAll(optEp, async (id) => {
+  optSeen.push(id);
+  if (id === 'o3') throw new Error('boom');
+}, { onProgress: (p) => optProgress.push(p) });
+if (optSeen.join(',') !== 'o1,o3,o4') throw new Error('optimize batch order/skip wrong: ' + optSeen.join(','));
+if (optStats.done !== 2 || optStats.failed !== 1 || optStats.skipped !== 1 || optStats.all !== 4) throw new Error('optimize batch stats wrong');
+if (!/boom/.test(optStats.error)) throw new Error('optimize batch must keep the last error');
+if (!optProgress.length || optProgress[optProgress.length - 1].index !== 3) throw new Error('optimize batch progress wrong');
+let optStop = false;
+const optStopped = await api.runOptimizeAll(optEp, async () => { optStop = true; }, { stopped: () => optStop });
+if (!optStopped.stopped || optStopped.done !== 1) throw new Error('optimize batch must stop between shots');
+const optNone = await api.runOptimizeAll({ shots: [{ id: 'x' }] }, async () => { throw new Error('should not run'); });
+if (optNone.total !== 0 || optNone.skipped !== 1) throw new Error('optimize batch must report an empty queue');
 
 api.S.jobs = [{
   id: 'job_smoke', kind: 'video', status: 'running', progress: 0.42, message: '第1段：生成中',
@@ -657,11 +949,189 @@ if (!variantHostBanner.includes('变体素材需要重启一次宿主')) throw n
 api.S.hostVersion = '0.24.0';
 const variantHostReady = render('variant host ready');
 if (variantHostReady.includes('变体素材需要重启一次宿主')) throw new Error('variant host banner must disappear on 0.24.0');
+api.S.hostVersion = '0.41.0';
 
 api.S.h3Info = { model: true, skill: true, route: 'deepseek/deepseek-flash' };
 api.S.stage = 'script';
 const scriptH3 = render('script h3 button');
 if (!scriptH3.includes('漫剧老李生成')) throw new Error('per-episode H3 button missing');
+// 0.41：分场剧本每一场的场头都能单独「生成分镜」（一场多段、一段一个镜头）
+const scriptScenes = demo.episodes[0].script.scenes;
+if ((scriptH3.match(/生成分镜/g) || []).length !== scriptScenes.length) {
+  throw new Error('every scene needs its own generate-shots button');
+}
+if (!scriptH3.includes('段分镜')) throw new Error('scene foot must show how many shots the scene has');
+// 0.48：分场剧本卡头只留一个「生成分场剧本」——「按剧本拆场」「加一场」都收进生成窗口
+//（素材 / 分场提示词两个页签，机制和立项 / 设定集一致）。
+const savedScreenplay = demo.screenplay;
+const savedScriptScenes = scriptScenes;
+const savedScriptNovel = demo.novel;
+demo.screenplay = {
+  text: '# 《演示》剧本\n\n## 第1集 · 门缝\n\n### 第1场 夜·出租屋玄关\n\n苏晚推门进来。\n\n'
+    + '### 第2场 夜·楼道\n\n声控灯灭了。\n',
+};
+api.S.prompts = {
+  prompts: { script: '自定义分场：把这一集写成场。{{screenplay}}' },
+  defaults: { script: '内置分场：按这一集的剧本拆场。' },
+  placeholders: { script: ['screenplay'] },
+  keys: ['script'],
+};
+elementLog.length = 0;
+const scriptGenPage = render('script generate');
+if (!scriptGenPage.includes('生成分场剧本')) throw new Error('scene script generate button missing');
+for (const gone of ['按剧本拆场', '加一场']) {
+  if (scriptGenPage.includes(gone)) throw new Error('scene script card must not keep: ' + gone);
+}
+ctx.locale.getLocale = () => ({ locale: 'en' });
+const scriptGenPageEn = render('script generate en');
+if (!scriptGenPageEn.includes('Generate scene script')) throw new Error('English scene script generate button missing');
+ctx.locale.getLocale = () => ({ locale: 'zh' });
+const scriptGenBtn = elementLog.filter((el) => el && el.props && typeof el.props.className === 'string'
+  && el.props.className.indexOf('sdp-btn') >= 0 && el.props.children === '生成分场剧本').pop();
+if (!scriptGenBtn) throw new Error('scene script generate button missing');
+api.S.modal = null;
+scriptGenBtn.props.onClick();
+if (api.S.modal !== 'scriptGen') throw new Error('scene script generate must open its dialog');
+if (api.S.genTabScript !== 'source') throw new Error('scene script dialog must open on the source tab');
+const scriptGenSource = render('modal script source');
+if (scriptGenSource.indexOf('素材') > scriptGenSource.indexOf('分场提示词')) {
+  throw new Error('scene script source tab must sit left of the prompt tab');
+}
+for (const label of [
+  '剧本 · 第1集', '本集剧本里有 2 场', '这一集现有：' + scriptScenes.length + ' 场', '第1场 夜·出租屋玄关',
+  '苏晚推门进来', '正文预览（只读）', '这一集已有 ' + scriptScenes.length + ' 场',
+]) {
+  if (!scriptGenSource.includes(label)) throw new Error('scene script source missing: ' + label);
+}
+if (scriptGenSource.includes('sdp-md-src')) throw new Error('scene script source preview must be read-only');
+api.S.genTabScript = 'prompt';
+elementLog.length = 0;
+const scriptGenPrompt = render('modal script prompt');
+for (const label of ['分场提示词', '素材', '自定义分场', '{{screenplay}}', '填入内置默认']) {
+  if (!scriptGenPrompt.includes(label)) throw new Error('scene script dialog missing: ' + label);
+}
+// 干净分场（新项目 / 这一集还没分场）：素材页主按钮直接发 autoFill / script。
+demo.episodes[0].script.scenes = [];
+api.S.modal = null;
+api.S.genTabScript = 'source';
+elementLog.length = 0;
+render('script generate clean');
+const scriptCleanOpen = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成分场剧本' && typeof el.props.onClick === 'function').pop();
+scriptCleanOpen.props.onClick();
+elementLog.length = 0;
+render('modal script clean');
+const scriptCleanRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成分场剧本' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!scriptCleanRun || scriptCleanRun.props.disabled) throw new Error('scene script dialog needs an enabled generate action');
+const scriptCalls = [];
+const scriptFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  const { method, args } = JSON.parse(opts.body);
+  scriptCalls.push({ method, args });
+  const body = method === 'autoFill'
+    ? { job: { id: 'job_test_script', kind: 'autofill', status: 'running', progress: 0, message: '第 1/1 步 · 分场剧本', projectId: demo.id, episodeId: demo.episodes[0].id } }
+    : { ok: true };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+await scriptCleanRun.props.onClick({});
+sandbox.fetch = scriptFetch;
+const scriptRpc = scriptCalls.find((c) => c.method === 'autoFill');
+if (!scriptRpc) throw new Error('scene script dialog action must call autoFill');
+if (JSON.stringify(scriptRpc.args.stages) !== JSON.stringify(['script'])) throw new Error('scene script dialog must run only the script stage');
+if (scriptRpc.args.episodeId !== demo.episodes[0].id) throw new Error('scene script dialog must target the open episode');
+if (!(api.S.jobs || []).some((j) => j.kind === 'autofill' && j.id === 'job_test_script')) throw new Error('scene script job must be tracked');
+api.S.jobs = [];
+demo.episodes[0].script.scenes = savedScriptScenes;
+// 这一集已有分场时，第一次点只要求确认（不调模型、不发任务）。
+api.S.modal = 'scriptGen';
+api.S.genTabScript = 'prompt';
+elementLog.length = 0;
+render('modal script filled');
+const scriptArmed = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成分场剧本' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!scriptArmed) throw new Error('filled scene script dialog needs its primary action');
+const scriptGuardCalls = [];
+const scriptGuardFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  scriptGuardCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+await scriptArmed.props.onClick({});
+sandbox.fetch = scriptGuardFetch;
+if (scriptGuardCalls.some((c) => c.method === 'autoFill')) throw new Error('filled scene script must ask for confirmation first');
+// 剧本里这一集只有散文、还没分场：素材页写清会按模板拆场，覆盖提示走「重写」而不是「照抄」。
+const scriptProseSaved = demo.screenplay;
+demo.screenplay = { text: '# 《演示》剧本\n\n## 第1集 · 门缝\n\n只有一段散文，没有分场。\n' };
+api.S.modal = 'scriptGen';
+api.S.genTabScript = 'source';
+const scriptProse = render('modal script prose source');
+if (!scriptProse.includes('剧本里这一集只有正文')) throw new Error('scene script prose source hint missing');
+if (!scriptProse.includes('按原文重写')) throw new Error('scene script prose overwrite must use the model wording');
+demo.screenplay = scriptProseSaved;
+// 没有可读原文（没有分场、没有剧本、没有小说）：素材页拦住并给「去剧本页」。
+demo.screenplay.text = '';
+demo.novel = null;
+demo.episodes[0].script.scenes = [];
+api.S.modal = 'scriptGen';
+api.S.genTabScript = 'source';
+elementLog.length = 0;
+const scriptNoSource = render('modal script no source');
+if (!scriptNoSource.includes('这一集还没有可读的原文')) throw new Error('scene script must explain the missing source');
+if (!scriptNoSource.includes('去剧本页')) throw new Error('scene script must offer the screenplay page');
+const scriptNoSourceRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成分场剧本' && typeof el.props.onClick === 'function').pop();
+if (!scriptNoSourceRun || !scriptNoSourceRun.props.disabled) throw new Error('scene script must disable generate without a source');
+demo.screenplay = savedScreenplay;
+demo.novel = savedScriptNovel;
+demo.episodes[0].script.scenes = savedScriptScenes;
+api.S.modal = null;
+api.S.prompts = null;
+api.S.jobs = [{
+  id: 'job_scene_shots', kind: 'shots', episodeId: demo.episodes[0].id,
+  targetId: scriptScenes[0].id, status: 'running', progress: 0.5, message: '第1场：拆镜头',
+}];
+const scriptShotsRunning = render('script scene shots running');
+if (!scriptShotsRunning.includes('生成中 50%')) throw new Error('scene button must show the shots job progress');
+api.S.jobs = [];
+// 不置灰、也不拿页面缓存的 h3Info / hostVersion 做前置判断：点下去直接请求宿主（那是权威）。
+const savedSceneShots = demo.episodes[0].shots.slice();
+demo.episodes[0].shots = [];
+api.S.h3Info = { model: false, skill: false };
+api.S.hostVersion = '0.40.0';
+elementLog.length = 0;
+render('script scene shots stale state');
+const sceneShotBtn = elementLog.filter((el) => el && el.props && typeof el.props.className === 'string'
+  && el.props.className.indexOf('sdp-btn') >= 0 && el.props.children === '生成分镜').pop();
+if (!sceneShotBtn) throw new Error('scene generate-shots button missing');
+if (sceneShotBtn.props.disabled) throw new Error('scene generate-shots button must stay clickable');
+const sceneRpcCalls = [];
+const realFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  const { method, args } = JSON.parse(opts.body);
+  sceneRpcCalls.push({ method, args });
+  const body = method === 'projectSave'
+    ? { project: api.S.project, rev: (api.S.rev || 0) + 1 }
+    : method === 'sceneShots'
+      ? { job: { id: 'job_test_scene', kind: 'shots', status: 'running', progress: 0, targetId: args.sceneId } }
+      : { ok: true };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+await sceneShotBtn.props.onClick({});
+sandbox.fetch = realFetch;
+const sceneRpc = sceneRpcCalls.find((c) => c.method === 'sceneShots');
+if (!sceneRpc) throw new Error('clicking the scene button must call sceneShots');
+if (!scriptScenes.some((s) => s.id === sceneRpc.args.sceneId)) throw new Error('sceneShots must carry a scene id');
+if (!(api.S.jobs || []).some((j) => j.kind === 'shots' && j.targetId === sceneRpc.args.sceneId)) {
+  throw new Error('scene shots job must be tracked');
+}
+api.S.jobs = [];
+api.S.dirty = false;
+api.S.h3Info = { model: true, skill: true, route: 'deepseek/deepseek-flash' };
+api.S.hostVersion = '0.41.0';
+demo.episodes[0].shots = savedSceneShots;
 api.S.modal = 'novel';
 const novelModal = render('modal novel');
 if (novelModal.includes('用漫剧老李 H3 生成') || novelModal.includes('sdp-h3box')) throw new Error('novel import must not offer H3 generation');
@@ -709,7 +1179,7 @@ for (const label of ['提示词设置', '整本剧本', '立项', '设定资产'
 if (!promptsModal.includes('自定义立项')) throw new Error('custom prompt must load into the editor');
 if (!promptsModal.includes('{{projectName}}')) throw new Error('variable chip missing');
 if (!promptsModal.includes('sdp-pset-dot')) throw new Error('customized group needs a dot');
-if (!promptsModal.includes('agent 写这一阶段前读取')) throw new Error('brief prompts must say who reads them');
+if (!promptsModal.includes('agent 与生成窗口都用')) throw new Error('brief prompts must say who reads them');
 if (!promptsModal.includes('填入内置默认')) throw new Error('load-builtin button missing');
 api.S.promptTab = 'screenplay';
 const promptsScreenplay = render('modal prompts screenplay');
@@ -758,6 +1228,306 @@ for (const label of ['自己写的画风：冷蓝、硬光', '自定义（手写
   if (!briefStyleCustom.includes(label)) throw new Error('brief custom style missing: ' + label);
 }
 if (briefStyleCustom.includes('默认分辨率')) throw new Error('brief must not show a default resolution field');
+// 0.46：立项卡头只有一个「生成立项」——点了先开窗（提示词 / 素材 / 确认），不再在卡上两击确认。
+const briefSaved = Object.assign({}, demo.brief);
+for (const k of ['logline', 'genre', 'audience', 'tone', 'notes']) demo.brief[k] = '';
+api.S.h3Info = { model: false, skill: false };
+api.S.prompts = {
+  prompts: { brief: '自定义立项：{{projectName}} 必须写清代价。' },
+  defaults: { brief: '内置立项：写清谁 + 想要什么 + 付什么代价。' },
+  placeholders: { brief: ['projectName', 'logline'] },
+  keys: ['brief'],
+};
+elementLog.length = 0;
+const briefEmptyPage = render('brief generate');
+if (!briefEmptyPage.includes('生成立项')) throw new Error('brief must offer a generate button');
+if (briefEmptyPage.includes('生成设定项')) throw new Error('brief generate button must be renamed');
+if (/[0-9]+ 字<\/span>/.test(briefEmptyPage)) throw new Error('brief header must not keep the screenplay char count');
+const briefBtn = elementLog.filter((el) => el && el.props && typeof el.props.className === 'string'
+  && el.props.className.indexOf('sdp-btn') >= 0 && el.props.children === '生成立项').pop();
+if (!briefBtn) throw new Error('brief generate button missing');
+if (briefBtn.props.disabled) throw new Error('brief generate button must stay clickable');
+briefBtn.props.onClick();
+if (api.S.modal !== 'briefGen') throw new Error('brief generate must open its dialog');
+// 0.46.2：窗口先落在「素材」页（排最左），直接展示只读的剧本正文，页脚主按钮就是「生成立项」。
+if (api.S.genTabBrief !== 'source') throw new Error('brief dialog must open on the source tab');
+const briefSourceFirst = render('modal brief source first');
+if (briefSourceFirst.indexOf('素材') > briefSourceFirst.indexOf('立项提示词')) {
+  throw new Error('brief source tab must sit left of the prompt tab');
+}
+for (const label of ['正文预览（只读）', '林小满加班回来', 'sdp-spgen-preview']) {
+  if (!briefSourceFirst.includes(label)) throw new Error('brief source first missing: ' + label);
+}
+if (briefSourceFirst.includes('去剧本页')) throw new Error('brief source tab must not keep 去剧本页');
+if (briefSourceFirst.includes('sdp-md-src')) throw new Error('brief source preview must be read-only');
+const briefSourceRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!briefSourceRun) throw new Error('brief source tab needs its generate action');
+// 提示词页内容仍在。
+api.S.genTabBrief = 'prompt';
+elementLog.length = 0;
+const briefDialog = render('modal brief prompt tab');
+for (const label of ['立项提示词', '素材', '自定义立项', '{{projectName}}', '填入内置默认']) {
+  if (!briefDialog.includes(label)) throw new Error('brief dialog missing: ' + label);
+}
+const briefRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!briefRun) throw new Error('brief dialog needs its primary action');
+const briefRpcCalls = [];
+const briefFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  const { method, args } = JSON.parse(opts.body);
+  briefRpcCalls.push({ method, args });
+  const body = method === 'autoFill'
+    ? { job: { id: 'job_test_brief', kind: 'autofill', status: 'running', progress: 0, message: '第 1/1 步 · 立项', projectId: demo.id } }
+    : { ok: true };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+api.S.jobs = [];
+await briefRun.props.onClick({});
+sandbox.fetch = briefFetch;
+const briefRpc = briefRpcCalls.find((c) => c.method === 'autoFill');
+if (!briefRpc) throw new Error('clicking the brief dialog action must call autoFill');
+if (JSON.stringify(briefRpc.args.stages) !== JSON.stringify(['brief'])) throw new Error('brief dialog must run only the brief stage');
+if (briefRpc.args.projectId !== demo.id) throw new Error('brief dialog must target the open project');
+if (!(api.S.jobs || []).some((j) => j.kind === 'autofill' && j.id === 'job_test_brief')) throw new Error('brief job must be tracked');
+const briefRunningPage = render('brief running');
+if (!briefRunningPage.includes('自动完善进行中')) throw new Error('running brief must show progress');
+api.S.jobs = [];
+Object.assign(demo.brief, briefSaved);
+api.S.h3Info = { model: true, skill: true, route: 'deepseek/deepseek-flash' };
+api.S.modal = 'briefGen';
+api.S.genTabBrief = 'prompt';
+const briefFilledDialog = render('modal brief filled');
+if (!briefFilledDialog.includes('这五项里已经有内容')) throw new Error('filled brief dialog must warn about overwrite');
+const briefGuardCalls = [];
+const briefGuardFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  briefGuardCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+const briefArmed = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+await briefArmed.props.onClick({});
+sandbox.fetch = briefGuardFetch;
+if (briefGuardCalls.some((c) => c.method === 'autoFill')) throw new Error('filled brief must ask for confirmation first');
+if (api.S.modal !== 'briefGen') throw new Error('brief dialog must stay open while confirming');
+// 没有素材时也拦住：主按钮置灰，窗口里给「去素材页」与来源说明。
+const briefSavedDoc = demo.screenplay.text;
+const briefSavedScenes = demo.episodes[0].script.scenes;
+demo.screenplay.text = '';
+demo.episodes[0].script.scenes = [];
+api.S.prompts = null;
+api.S.genTabBrief = 'prompt';
+const briefNoSource = render('modal brief no source');
+if (!briefNoSource.includes('还没有剧本 / 小说原文 / 已有分场')) throw new Error('brief no-source warning missing');
+const briefNoSourceRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!briefNoSourceRun || !briefNoSourceRun.props.disabled) throw new Error('brief must be disabled without a source');
+// 素材页同样拦住，并直接给「导入小说」。
+api.S.genTabBrief = 'source';
+const briefNoSourceSource = render('modal brief no source source tab');
+if (!briefNoSourceSource.includes('还没有可读的素材')) throw new Error('brief source tab must explain the missing source');
+if (!briefNoSourceSource.includes('导入小说')) throw new Error('brief source tab must offer importing a novel');
+const briefNoSourceTabRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && typeof el.props.onClick === 'function').pop();
+if (!briefNoSourceTabRun || !briefNoSourceTabRun.props.disabled) throw new Error('brief source tab must disable generate without a source');
+demo.screenplay.text = briefSavedDoc;
+demo.episodes[0].script.scenes = briefSavedScenes;
+// 素材页页脚的主按钮直接发 autoFill（干净立项，不需要二次确认）。
+const briefSavedAgain = Object.assign({}, demo.brief);
+for (const k of ['logline', 'genre', 'audience', 'tone', 'notes']) demo.brief[k] = '';
+api.S.modal = 'briefGen';
+api.S.genTabBrief = 'source';
+api.S.prompts = null;
+elementLog.length = 0;
+render('modal brief source generate');
+const briefSourceGo = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!briefSourceGo || briefSourceGo.props.disabled) throw new Error('brief source tab generate must be enabled with a source');
+const briefSourceCalls = [];
+const briefSourceFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  briefSourceCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+await briefSourceGo.props.onClick({});
+sandbox.fetch = briefSourceFetch;
+const briefSourceRpc = briefSourceCalls.find((c) => c.method === 'autoFill');
+if (!briefSourceRpc) throw new Error('brief source tab generate must call autoFill');
+if (JSON.stringify(briefSourceRpc.args.stages) !== JSON.stringify(['brief'])) throw new Error('brief source tab must run only the brief stage');
+Object.assign(demo.brief, briefSavedAgain);
+// 只有小说原文时：素材页写「小说原文」、不出现剧本预览，生成按钮仍可用。
+const briefSavedNovel = demo.novel;
+demo.screenplay.text = '';
+demo.novel = { chapters: [{ title: '第1章', text: '雨夜，她收到一张字条。'.repeat(12) }] };
+api.S.modal = 'briefGen';
+api.S.genTabBrief = 'source';
+elementLog.length = 0;
+const briefNovelSource = render('modal brief source novel');
+if (!briefNovelSource.includes('小说原文')) throw new Error('brief source must show the novel fallback');
+if (briefNovelSource.includes('sdp-spgen-preview')) throw new Error('brief source must not preview a missing screenplay');
+const briefNovelGo = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成立项' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!briefNovelGo || briefNovelGo.props.disabled) throw new Error('brief source must stay generatable from the novel');
+demo.novel = briefSavedNovel;
+demo.screenplay.text = briefSavedDoc;
+api.S.modal = null;
+
+// 0.46 / 0.46.3：设定集卡头只有一个「生成设定集」——点了先落在素材页，提示词 / 合并规则 / 确认都在窗里。
+const bibleSaved = {
+  worldview: demo.bible.worldview,
+  styleAnchor: demo.bible.styleAnchor,
+  characters: demo.bible.characters,
+  scenes: demo.bible.scenes,
+  props: demo.bible.props,
+  voices: demo.bible.voices,
+};
+demo.bible.worldview = '';
+demo.bible.characters = [];
+demo.bible.scenes = [];
+demo.bible.props = [];
+demo.bible.voices = [];
+api.S.stage = 'bible';
+api.S.jobs = [];
+api.S.prompts = {
+  prompts: { bible: '自定义设定集：{{projectName}} 先写世界观。' },
+  defaults: { bible: '内置设定集：把剧本拆成人景物声。' },
+  placeholders: { bible: ['projectName', 'styleAnchor'] },
+  keys: ['bible'],
+};
+elementLog.length = 0;
+const bibleEmptyPage = render('bible generate');
+if (!bibleEmptyPage.includes('生成设定集')) throw new Error('bible must offer a generate button');
+ctx.locale.getLocale = () => ({ locale: 'en' });
+const bibleEmptyEn = render('bible generate en');
+if (!bibleEmptyEn.includes('Generate bible')) throw new Error('English bible generate button missing');
+ctx.locale.getLocale = () => ({ locale: 'zh' });
+const bibleBtn = elementLog.filter((el) => el && el.props && typeof el.props.className === 'string'
+  && el.props.className.indexOf('sdp-btn') >= 0 && el.props.children === '生成设定集').pop();
+if (!bibleBtn) throw new Error('bible generate button missing');
+if (bibleBtn.props.disabled) throw new Error('bible generate button must stay clickable');
+bibleBtn.props.onClick();
+if (api.S.modal !== 'bibleGen') throw new Error('bible generate must open its dialog');
+// 0.46.3：和立项窗口一致，先落在「素材」页（排最左），直接展示只读剧本正文，页脚主按钮就是「生成设定集」。
+if (api.S.genTabBible !== 'source') throw new Error('bible dialog must open on the source tab');
+const bibleSourceFirst = render('modal bible source first');
+if (bibleSourceFirst.indexOf('素材') > bibleSourceFirst.indexOf('设定集提示词')) {
+  throw new Error('bible source tab must sit left of the prompt tab');
+}
+for (const label of ['正文预览（只读）', '林小满加班回来', '现有条目：角色 0 · 场景 0 · 道具 0 · 声音 0']) {
+  if (!bibleSourceFirst.includes(label)) throw new Error('bible source first missing: ' + label);
+}
+if (bibleSourceFirst.includes('去剧本页')) throw new Error('bible source tab must not keep 去剧本页');
+if (bibleSourceFirst.includes('sdp-md-src')) throw new Error('bible source preview must be read-only');
+const bibleSourceRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成设定集' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!bibleSourceRun) throw new Error('bible source tab needs its generate action');
+api.S.genTabBible = 'prompt';
+elementLog.length = 0;
+const bibleDialog = render('modal bible generate');
+for (const label of ['设定集提示词', '素材', '自定义设定集', '{{styleAnchor}}', '填入内置默认']) {
+  if (!bibleDialog.includes(label)) throw new Error('bible dialog missing: ' + label);
+}
+// 素材页：读哪份材料 + 已有条目数 + 合并规则。
+api.S.genTabBible = 'source';
+const bibleSource = render('modal bible source');
+for (const label of ['剧本正文', '现有条目：角色 0 · 场景 0 · 道具 0 · 声音 0', '同名合并']) {
+  if (!bibleSource.includes(label)) throw new Error('bible source tab missing: ' + label);
+}
+api.S.genTabBible = 'prompt';
+render('modal bible generate again');
+const bibleRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成设定集' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!bibleRun) throw new Error('bible dialog needs its primary action');
+const bibleRpcCalls = [];
+const bibleFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  const { method, args } = JSON.parse(opts.body);
+  bibleRpcCalls.push({ method, args });
+  const body = method === 'autoFill'
+    ? { job: { id: 'job_test_bible', kind: 'autofill', status: 'running', progress: 0, message: '第 1/1 步 · 设定集', projectId: demo.id } }
+    : { ok: true };
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+};
+api.S.jobs = [];
+await bibleRun.props.onClick({});
+sandbox.fetch = bibleFetch;
+const bibleRpc = bibleRpcCalls.find((c) => c.method === 'autoFill');
+if (!bibleRpc) throw new Error('clicking the bible dialog action must call autoFill');
+if (JSON.stringify(bibleRpc.args.stages) !== JSON.stringify(['bible'])) throw new Error('bible dialog must run only the bible stage');
+if (bibleRpc.args.projectId !== demo.id) throw new Error('bible dialog must target the open project');
+if (!(api.S.jobs || []).some((j) => j.kind === 'autofill' && j.id === 'job_test_bible')) throw new Error('bible job must be tracked');
+const bibleRunningPage = render('bible running');
+if (!bibleRunningPage.includes('自动完善进行中')) throw new Error('running bible must show progress');
+api.S.jobs = [];
+// 素材页页脚的主按钮也能直接发 autoFill（干净设定集）。
+api.S.modal = 'bibleGen';
+api.S.genTabBible = 'source';
+elementLog.length = 0;
+render('modal bible source generate');
+const bibleSourceGo = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成设定集' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+if (!bibleSourceGo || bibleSourceGo.props.disabled) throw new Error('bible source tab generate must be enabled with a source');
+const bibleSourceCalls = [];
+const bibleSourceFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  bibleSourceCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+await bibleSourceGo.props.onClick({});
+sandbox.fetch = bibleSourceFetch;
+const bibleSourceRpc = bibleSourceCalls.find((c) => c.method === 'autoFill');
+if (!bibleSourceRpc) throw new Error('bible source tab generate must call autoFill');
+if (JSON.stringify(bibleSourceRpc.args.stages) !== JSON.stringify(['bible'])) throw new Error('bible source tab must run only the bible stage');
+Object.assign(demo.bible, bibleSaved);
+demo.bible.worldview = '旧城区，夜里只有便利店的灯。';
+api.S.modal = 'bibleGen';
+api.S.genTabBible = 'prompt';
+const bibleFilledDialog = render('modal bible filled');
+if (!bibleFilledDialog.includes('世界观或条目已经有内容')) throw new Error('filled bible dialog must warn about overwrite');
+const bibleGuardCalls = [];
+const bibleGuardFetch = sandbox.fetch;
+sandbox.fetch = async (url, opts) => {
+  bibleGuardCalls.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, text: async () => JSON.stringify({ job: null }) };
+};
+const bibleArmed = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成设定集' && el.props.variant === 'primary'
+  && typeof el.props.onClick === 'function').pop();
+await bibleArmed.props.onClick({});
+sandbox.fetch = bibleGuardFetch;
+if (bibleGuardCalls.some((c) => c.method === 'autoFill')) throw new Error('filled bible must ask for confirmation first');
+demo.bible.worldview = '';
+Object.assign(demo.bible, bibleSaved);
+// 没有素材时设定集素材页也拦住，并给「导入小说」。
+const bibleDocSaved = demo.screenplay.text;
+const bibleScenesSaved = demo.episodes[0].script.scenes;
+demo.screenplay.text = '';
+demo.episodes[0].script.scenes = [];
+api.S.modal = 'bibleGen';
+api.S.genTabBible = 'source';
+const bibleNoSource = render('modal bible no source');
+if (!bibleNoSource.includes('还没有可读的素材')) throw new Error('bible source tab must explain the missing source');
+if (!bibleNoSource.includes('导入小说')) throw new Error('bible source tab must offer importing a novel');
+const bibleNoSourceRun = elementLog.filter((el) => el && el.props
+  && el.props.children === '生成设定集' && typeof el.props.onClick === 'function').pop();
+if (!bibleNoSourceRun || !bibleNoSourceRun.props.disabled) throw new Error('bible source tab must disable generate without a source');
+demo.screenplay.text = bibleDocSaved;
+demo.episodes[0].script.scenes = bibleScenesSaved;
+api.S.modal = null;
+api.S.prompts = null;
+api.S.stage = 'brief';
+
 api.S.project.bible.styleAnchor = '低饱和冷调，室内单一窗光，皮肤保留颗粒';
 api.S.stage = 'brief';
 api.S.modal = 'assetPick';
@@ -905,7 +1675,31 @@ const assetsEn = render('assets en');
 if (!assetsEn.includes('sdp-asset-grid')) throw new Error('assets grid missing in English');
 api.S.stage = 'shots';
 ctx.locale.getLocale = () => ({ locale: 'en' });
-render('English shots');
+const shotsEn = render('English shots');
+if (!shotsEn.includes('Optimize all')) throw new Error('English batch optimize button missing');
+if (!shotsEn.includes('Generate all')) throw new Error('English batch generate button missing');
+api.S.stage = 'script';
+const scriptEn = render('English script');
+if (!scriptEn.includes('Generate shots')) throw new Error('English generate-shots button missing');
+api.S.stage = 'screenplay';
+api.S.project.screenplay.text = '';
+const spEmptyEn = render('English screenplay empty');
+if (!spEmptyEn.includes('Import novel')) throw new Error('English screenplay import CTA missing');
+api.S.prompts = {
+  prompts: {}, defaults: { screenplay: 'Built-in screenplay template.' },
+  placeholders: { screenplay: ['chapterText'] }, keys: [],
+};
+api.S.modal = 'screenplayGen';
+api.S.spGenTab = 'prompt';
+const spGenEn = render('English screenplay generate');
+for (const label of ['Generate screenplay', 'Screenplay prompt (Prompts → Screenplay)', 'Load built-in text']) {
+  if (!spGenEn.includes(label)) throw new Error('English screenplay generate dialog missing: ' + label);
+}
+if (spGenEn.includes('Every episode')) throw new Error('English prompt tab must not render the scope select');
+api.S.modal = null;
+api.S.spGenTab = null;
+api.S.prompts = null;
+api.S.project.screenplay.text = spText;
 api.S.stage = 'assets';
 const en = render('English assets');
 if (!en.includes('Short drama pipeline')) throw new Error('English title missing');
@@ -922,3 +1716,70 @@ for (const s of ['screenplay', 'brief', 'bible', 'assets', 'script', 'shots']) i
 if (gates.final) throw new Error('empty final must fail');
 
 console.log('CLIENT SMOKE OK');
+import assertQC from 'node:assert/strict';
+assertQC.match(shotsBoard, /质量检查/);
+const qcProject = {assets:[{id:'c',kind:'character',name:'林雨',imageFile:'ref.png'}, {id:'v',kind:'voice',audioFile:'v.wav'}]};
+const qcShot = {id:'s1', sceneId:'a', duration:4, videoPrompt:'林雨 <Picture 2> <d>[Chinese] 明天早上我们一起回家。</d>', videoFile:'done.mp4'};
+const qcEp = {script:{scenes:[{id:'a',heading:'厨房',body:'林雨：明天早上我们一起回家。\n林雨：拿上钥匙。'}, {id:'b',heading:'车站',body:'车来了。'}]},
+  shots:[qcShot,{...qcShot,id:'s2',videoFile:''}]};
+const qcSnapshot = JSON.stringify(qcEp);
+const qcReport = api.shotReview(qcProject,qcEp,'all',false);
+assertQC.equal(qcReport.count,2);
+assertQC.equal(qcReport.seconds,8);
+const qcText = JSON.stringify(qcReport);
+for (const word of ['第 1 段相同','预计需 5 秒','超出绑定范围','角色参考图','未绑定参考音色','拿上钥匙','没有分镜']) assertQC.ok(qcText.includes(word),word);
+assertQC.ok(!qcText.includes('明天早上'));
+assertQC.equal(api.shotReview(qcProject,qcEp,'batch',false).count,1);
+assertQC.equal(api.shotReview(qcProject,qcEp,'s1',false).rows.length,1);
+assertQC.equal(JSON.stringify(qcEp),qcSnapshot);
+const qcGood = {...qcShot, duration:6, refIds:['c'], voiceIds:['v'], videoPrompt:qcShot.videoPrompt.replace('Picture 2','Picture 1')};
+assertQC.equal(api.shotReview(qcProject,{shots:[qcGood]},'all',false).rows.length,0);
+const qcBad = {...qcGood,voiceIds:['missing'],refIds:['missing'],videoPrompt:'<d>oops'};
+const qcBadText = JSON.stringify(api.shotReview(qcProject,{shots:[qcBad]},'all',true));
+for (const word of ['Missing image','Missing audio','unpaired']) assertQC.ok(qcBadText.includes(word));
+let qcAction = '';
+elementLog.length=0;
+const qcHtml = renderToString(React.createElement(api.ReviewPanel,{report:qcReport,onGo:id=>{qcAction=id;},onProceed:()=>{qcAction='generate';},onClose:()=>{qcAction='cancel';}}));
+assertQC.match(qcHtml,/分镜质量检查/);
+assertQC.equal(qcAction,'');
+const pressQC = name => elementLog.find(el=>el.type==='button' && el.props.children===name).props.onClick();
+pressQC('查看分镜'); assertQC.equal(qcAction,'s1');
+pressQC('返回修改'); assertQC.equal(qcAction,'cancel');
+pressQC('仍然生成 2 段'); assertQC.equal(qcAction,'generate');
+console.log('SHOT REVIEW OK');
+assertQC.equal(api.shotReview(qcProject,{shots:[],script:qcEp.script},'all',false).rows.length,2);
+const room = {id:'room',name:'卧室',kind:'scene',imageFile:'room.png'};
+const side = {id:'side',parentId:'room',kind:'variant',name:'平视图',imageFile:'side.png'};
+const topGuide = {...side,id:'guide',name:'垂直正俯图',imageFile:'guide.png'};
+const rooms = {id:'guide-test',assets:[room,side,topGuide,{...side,id:'empty',imageFile:''}]};
+const guideScene = {heading:'第1场 夜·卧室'};
+assertQC.equal(api.spaceChoices(rooms,guideScene).chosen.card.id,'guide');
+assertQC.equal(api.spaceChoices(rooms,{...guideScene,spaceRefId:'side'}).chosen.card.id,'side');
+assertQC.equal(api.spaceChoices(rooms,{...guideScene,spaceRefId:'off'}).chosen,undefined);
+assertQC.equal(api.spaceChoices(rooms,guideScene).choices.length,2);
+assertQC.ok(!api.spaceChoices(rooms,{heading:'街道'}).chosen);
+assertQC.ok(!api.spaceChoices({...rooms,assets:[...rooms.assets,{...room,id:'other'}]},guideScene).chosen);
+let picked = '';
+elementLog.length=0;
+const guideHtml = renderToString(React.createElement(api.SpaceChoice,{project:rooms,scene:guideScene,onChange:id=>{picked=id;}}));
+assertQC.match(guideHtml,/场景辅助图/);
+assertQC.match(guideHtml,/guide.png/);
+assertQC.match(guideHtml,/主场景 · 卧室 · 平视图/);
+assertQC.equal(api.spaceChoices(rooms,guideScene).primary.id,'side');
+assertQC.ok(!api.spaceChoices({assets:[room,side]},guideScene).chosen);
+assertQC.equal(api.spaceChoices(rooms,{...guideScene,spaceRefId:'off'}).primary.id,'side');
+elementLog.find(el=>el.type==='select').props.onChange({target:{value:'side'}});
+assertQC.equal(picked,'side');
+console.log('SPACE PICKER OK');
+
+const layoutOriginal = 'subject_definitions:\n<Subject 1> is in Picture 1.\n\nsummary:\nAt the door.\n\ndetailed_description:\n<d>[Chinese] 等一下。</d>';
+const linkedGuide = api.layoutPrompt(layoutOriginal,3);
+assertQC.match(linkedGuide,/Picture 1\.\nUse <Picture 3> as the scene layout reference only\..*\n\nsummary:/);
+assertQC.equal(api.layoutPrompt(linkedGuide,3),linkedGuide);
+assertQC.equal(api.layoutPrompt(linkedGuide,0),layoutOriginal);
+assertQC.equal(api.layoutPrompt(linkedGuide,2),api.layoutPrompt(layoutOriginal,2));
+assertQC.equal(api.layoutPrompt('',3),'');
+console.log('VISIBLE GUIDE OK');
+
+assertQC.equal(api.shotReview(qcProject,{shots:[{...qcGood,duration:11}]},'all',false).rows.length,0);
+assertQC.equal(api.shotReview(qcProject,{shots:[{...qcGood,duration:12}]},'all',false).rows.length,1);

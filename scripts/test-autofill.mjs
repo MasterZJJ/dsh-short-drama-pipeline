@@ -7,10 +7,19 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createStore } from '../store.js';
 import {
-  runAutoFill, normalizeStages, ensureSceneAngleCards, AUTOFILL_STAGES, splitMultiCamera,
+  runAutoFill, normalizeStages, ensureSceneAngleCards, generateSceneShots, AUTOFILL_STAGES,
 } from '../autofill.js';
 import { splitScreenplay, composeScreenplay } from '../screenplay.js';
+import { generateH3, dialogueFloor, rewriteIssue } from '../h3.js';
 
+const sample = 'Picture 1 <Subject 1> (S1) <d>[Chinese] 明天早上，我们一起回家。</d>';
+assert.equal(dialogueFloor(sample), 5);
+assert.equal(dialogueFloor('Silent reaction'), 0);
+assert.equal(dialogueFloor('<d>[Chinese] 一二三四</d><d>[Chinese] 五六七八</d>'), 4);
+assert.equal(rewriteIssue(sample, 'Close-up. ' + sample), '');
+for (const bad of [sample.slice(0, 40), sample.replace('明天', '今天'), sample.replace('S1', 'S2'), sample.replace('Picture 1', 'Picture 2')]) {
+  assert.ok(rewriteIssue(sample, bad));
+}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sdp-autofill-'));
 const store = createStore(path.join(tmp, 'data'));
 const project = await store.createProject('门缝里的字条');
@@ -36,7 +45,7 @@ const askModel = {
     if (/改写成能直接拍的剧本/.test(all)) {
       const chapter = /本章原文：\n([\s\S]*)$/.exec(all);
       const source = chapter ? chapter[1] : '';
-      return { text: '### 第1场 夜·出租屋玄关\n\n' + source.slice(0, 40) + '\n\n苏晚（压着嗓子，气声发紧）：别开门。' };
+      return { text: '### 第1场 夜·出租屋玄关\n\n' + source.slice(0, 90) + '\n她收起手机。她俯身。她拾起字条。她展开字条。她望向房门。她后退一步。\n\n苏晚（压着嗓子，气声发紧）：别开门。' };
     }
     if (/立项策划/.test(all)) {
       return { text: JSON.stringify({ logline: '苏晚在深夜的出租屋门缝下捡到一张字条，想查清是谁写的，却发现自己被锁在屋里。', genre: '都市悬疑 · 亲情', audience: '18-35 女性，通勤碎片时间', tone: '克制、发冷，最后一口气热起来', notes: '不出现鬼' }) };
@@ -57,7 +66,8 @@ const askModel = {
       return { text: 'PROMPT: ' + String(user).split('\n').find((x) => x.startsWith('Asset name:')) };
     }
     if (/shot-prompt editor/.test(all)) {
-      return { text: 'OPTIMIZED: ' + String(user).split('\n').slice(-1)[0].slice(0, 40) };
+      const original = String(user).split('\n').slice(-1)[0];
+      return { text: 'OPTIMIZED: ' + (original.includes('谁？') ? original.slice(0, 40) : original) };
     }
     throw new Error('unexpected model call: ' + String(system).slice(0, 80));
   },
@@ -113,14 +123,15 @@ assert.equal(ep.shots[0].refIds.length, 2, 'two reference images mapped');
 assert.equal(ep.shots[0].voiceIds.length, 1, 'one voice mapped');
 assert.equal(ep.shots[1].refIds.length, 1, 'the second shot keeps its own references');
 assert.match(ep.shots[0].videoPrompt, /^OPTIMIZED:/, 'shot prompt refined');
+assert.match(ep.shots[1].videoPrompt, /^A close-up.*谁？<\/d>$/, 'discard truncated rewrite');
 assert.equal(normalizeStages('brief,shots').join(','), 'brief,shots');
 assert.equal(normalizeStages('all').length, 7);
 
-// 0.40：分场阶段按「提示词设置 → 分场剧本」的模板走，剧本里已有的分场只整理、不另写。
-const scriptCall = calls.find((c) => /分场编剧/.test(c.system));
-assert.ok(scriptCall, 'scene script must follow the 分场 prompt template');
-assert.match(scriptCall.system, /### 第1场 夜·出租屋玄关/, 'the scene script prompt carries this episode of the screenplay');
+// 0.41.2：剧本里已有这一集的分场时，分场剧本照抄剧本——正文、场数、场头都不变，也不再调模型二次改写。
+assert.ok(!calls.some((c) => /分场编剧/.test(c.system)), 'a screenplay with scenes must not be rewritten by the 分场 model');
 assert.equal(ep.script.scenes[0].heading, '第1场 夜·出租屋玄关');
+assert.match(ep.script.scenes[0].body, /苏晚（压着嗓子，气声发紧）：别开门。/, 'the scene body is copied from the screenplay');
+assert.doesNotMatch(ep.script.scenes[0].body, /低头看见门缝下的字条/, 'the 分场 model output is not used when the screenplay already has scenes');
 
 // 0.40：立项 / 设定集读剧本（不是小说原文），并且带全本集索引。
 const briefCall = calls.find((c) => /立项策划/.test(c.system));
@@ -167,12 +178,30 @@ await store.mutateProject(shortProj.id, (p) => {
   }];
 });
 const callsBefore = calls.length;
-await runAutoFill(store, {
+const shortOut = await runAutoFill(store, {
   projectId: shortProj.id, stages: ['screenplay'], scope: 'all', askModel, job: { progress: 0, message: '' },
 });
 const shortDoc = (await store.readProject(shortProj.id)).screenplay.text;
 assert.match(shortDoc, /### 第1场 夜·现代公寓卧室/, 'short chapter falls back to the existing scenes');
 assert.equal(calls.length, callsBefore, 'short chapter with scenes must not call the model');
+assert.match(shortOut.done[0].detail, /沿用已有分场 1 集/, 'the stage result says the existing scenes were reused');
+
+// 0.41.1：导入时塞进来的原文草稿不算「已有分场」——原文再短也要改写成剧本，不能把小说原文当剧本。
+const seedProj = await store.createProject('短章导入');
+await store.importNovel(seedProj.id, {
+  title: '短章导入',
+  text: '第一章 门外\n深夜，苏晚加班回家，在门缝下捡到一张字条，上面写着：别开门。',
+  createEpisodes: true,
+});
+const beforeSeed = calls.length;
+const seedOut = await runAutoFill(store, {
+  projectId: seedProj.id, stages: ['screenplay'], scope: 'all', askModel, job: { progress: 0, message: '' },
+});
+const seedDoc = (await store.readProject(seedProj.id)).screenplay.text;
+assert.equal(calls.length, beforeSeed + 1, 'a short imported chapter still calls the model');
+assert.match(seedDoc, /### 第1场 /, 'the imported short chapter is rewritten into scenes');
+assert.doesNotMatch(seedDoc, /### 第一章 门外/, 'the raw import dump must not become the screenplay');
+assert.match(seedOut.done[0].detail, /改写 1 集/, 'the stage result says the episode was rewritten');
 
 // 只跑立项：不碰其它阶段。
 const out2 = await runAutoFill(store, {
@@ -181,13 +210,16 @@ const out2 = await runAutoFill(store, {
 assert.equal(out2.done.length, 1);
 assert.equal(out2.done[0].stage, 'brief');
 
-// 0.40：一条提示词里写了多个机位 → 按切点拆成多段（一段一个镜头）。
-assert.deepEqual(splitMultiCamera('中景，手持。切到：特写，她抬头。'), ['中景，手持。', '特写，她抬头。'],
-  'a cut marker splits the prompt into two shots');
-assert.deepEqual(splitMultiCamera('中景，手持，不切。'), ['中景，手持，不切。'], 'a single camera stays one shot');
-assert.deepEqual(splitMultiCamera('<d>[Chinese] 她说：切到这里</d>'), ['<d>[Chinese] 她说：切到这里</d>'],
-  'a cut inside dialogue is not split');
-
+// 切镜保留在同一段中。
+import { planSegments, segmentIssue } from '../h3.js';
+assert.equal(planSegments('她推门，抬头看向走廊。', 120).max,1);
+assert.equal(planSegments('阿林：' + '字'.repeat(37), 10).count,2);
+assert.equal(segmentIssue('<d>[Chinese] ' + '字'.repeat(36) + '</d>',11),'');
+assert.match(segmentIssue('<d>[Chinese] ' + '字'.repeat(37) + '</d>',11),/超过11秒/);
+assert.ok(rewriteIssue('[Shot 1] A [Shot 2] B','[Shot 1] A B'));
+const productScene = '动作与场面：' + '紫色光线扫过金属边缘，'.repeat(8) + '手机缓缓展开。屏幕亮起。\n旁白（画外音）：精彩就此展开。';
+assert.deepEqual(planSegments(productScene), {count:1,max:1});
+assert.equal(planSegments('动作：她抬头。\n旁白（画外音）：'+'字'.repeat(37)).count,2);
 const multiCam = await store.createProject('多机位');
 await store.importNovel(multiCam.id, {
   title: '多机位', text: '第一章 门缝\n苏晚推门进来，弯腰捡起字条。', createEpisodes: true,
@@ -216,10 +248,56 @@ await runAutoFill(store, {
   job: { progress: 0, message: '' },
 });
 const multiEp = (await store.readProject(multiCam.id)).episodes[0];
-assert.equal(multiEp.shots.length, 2, 'a prompt with two cameras becomes two shots');
-assert.match(multiEp.shots[0].videoPrompt, /^A medium shot/, 'the first shot keeps the first camera');
-assert.match(multiEp.shots[1].videoPrompt, /^A close-up/, 'the second shot keeps the second camera');
-assert.match(multiEp.shots[1].note, /拆/, 'the split is recorded in the shot note');
+assert.equal(multiEp.shots.length, 1);
+assert.match(multiEp.shots[0].videoPrompt, /A medium shot.*切到：A close-up/);
+assert.equal(multiEp.shots[0].duration, 8);
+
+// 0.41：单场生成分镜——只动这一场；场里没有段时接在最后，有段时原地替换，别的场原样保留。
+const sceneProj = await store.createProject('单场生成');
+await store.mutateProject(sceneProj.id, (p) => {
+  const e = p.episodes[0];
+  e.script.scenes = [
+    { id: 'sc_one', heading: '第1场 夜·卧室', body: '李阳躺在床上刷手机，屏幕的光打在脸上。' },
+    { id: 'sc_two', heading: '第2场 日·客厅', body: '母亲把字条压在水杯下面，转身离开。' },
+  ];
+  e.shots = [{ id: 'sh_other', sceneId: 'sc_two', duration: 6, videoPrompt: 'OTHER 客厅里的段。' }];
+  e.stage = 'script';
+});
+const sceneCalls = [];
+const sceneModel = {
+  capability: async () => ({ ok: true, route: 'test/model' }),
+  async complete({ system, promptFor }) {
+    sceneCalls.push({ system, user: promptFor() });
+    return { text: JSON.stringify({ shots: [
+      { title: '段01', duration: 7, videoPrompt: 'A medium shot of the phone light. 切到：A close-up of his eyes.' },
+    ] }) };
+  },
+};
+const sceneJob = { progress: 0, message: '' };
+const sceneOut = await generateSceneShots(store, {
+  projectId: sceneProj.id, episodeId: sceneProj.episodes[0].id, sceneId: 'sc_one', askModel: sceneModel, job: sceneJob,
+});
+assert.equal(sceneOut.sceneNo, 1, 'result names the scene number');
+assert.equal(sceneOut.replaced, 0, 'nothing to replace in a scene without shots');
+assert.equal(sceneOut.shots, 1, 'the multi-camera prompt stays intact');
+assert.match(sceneCalls[0].system, /第 1\/2 场/, 'the shots template sees this scene index and count');
+assert.doesNotMatch(sceneCalls[0].user, /目标时长|这一场约/);
+const spOne = await store.readProject(sceneProj.id);
+const spOneEp = spOne.episodes[0];
+assert.equal(spOneEp.stage, 'shots', 'the episode moves to the shots stage');
+assert.equal(spOneEp.shots.filter((s) => s.sceneId === 'sc_two').length, 1, 'other scenes keep their shots');
+assert.equal(spOneEp.shots.filter((s) => s.sceneId === 'sc_one').length, 1, 'this scene got the new shots');
+assert.equal(spOneEp.shots[spOneEp.shots.length - 1].sceneId, 'sc_one', 'without existing shots the new shots land at the end');
+// 再跑同一场：替换掉这一场原来的段，位置不动，别的场还是不动。
+await store.mutateProject(sceneProj.id,p=>{p.brief.targetDuration=480;});
+const sceneOut2 = await generateSceneShots(store, {
+  projectId: sceneProj.id, episodeId: spOneEp.id, sceneId: 'sc_one', askModel: sceneModel, job: { progress: 0, message: '' },
+});
+assert.deepEqual(sceneCalls[1],sceneCalls[0], "changing episode target must not change the shot prompt");
+assert.equal(sceneOut2.replaced, 1, 'the previous shots of this scene are replaced');
+const spTwo = await store.readProject(sceneProj.id);
+assert.equal(spTwo.episodes[0].shots[0].id, 'sh_other', 'the other scene keeps its position');
+assert.equal(spTwo.episodes[0].shots.filter((s) => s.sceneId === 'sc_one').length, 1, 'regenerating a scene does not accumulate shots');
 
 // 再跑一次资产库：已有的场景机位卡不能翻倍。
 const out3 = await runAutoFill(store, {
@@ -273,5 +351,108 @@ assert.match(legacyVariants[0].name, /平视图$/, 'legacy eye-level is renamed'
 assert.match(legacyVariants[1].name, /对向反向平视回望图$/, 'legacy reverse is renamed');
 assert.match(legacyVariants[2].name, /90°垂直正俯上帝视角$/, 'legacy top is renamed');
 
+const retryScene = complete => generateSceneShots(store, {
+  projectId: sceneProj.id, episodeId: spOneEp.id, sceneId: 'sc_one', askModel: {...sceneModel, complete},
+});
+const response = videoPrompt => ({text: JSON.stringify({shots: [
+  {videoPrompt, duration:4},
+]})});
+const stored = async () => (await store.readProject(sceneProj.id)).episodes[0].shots;
+assert.match(sceneCalls[0].user,/建议 1 段，最多 1 段/);
+let tries = 0;
+await retryScene(async()=>({text: JSON.stringify({shots: ++tries===1 ?
+  [{duration:5,videoPrompt:'A'},{duration:6,videoPrompt:'B'}] :
+  [{duration:11,videoPrompt:'[Shot 1] A. [Shot 2] At 00:05.000, the camera cuts to B.'}]})}));
+assert.equal(tries,2);
+const oldShots = await stored();
+assert.equal(oldShots.find(s=>s.sceneId==='sc_one').duration,11);
+await assert.rejects(retryScene(async()=>({text:JSON.stringify({shots:[{duration:12,videoPrompt:'A'}]})})),/超过11秒/);
+await assert.rejects(retryScene(async()=>response('[Shot 2] At 00:11.000, a cut')),/时间码/);
+await assert.rejects(retryScene(async()=>response('<Picture 2>')), /超出本段引用范围/);
+await assert.rejects(retryScene(async()=>response('<d>[Chinese] ' + '长'.repeat(37) + '</d>')), /超过11秒/);
+assert.deepEqual(await stored(), oldShots);
+let attempts = 0;
+await retryScene(async()=>response(++attempts === 1 ? '<d>未闭合' : '<d>[Chinese] ' + '字'.repeat(32) + '</d>'));
+assert.equal(attempts, 2);
+assert.equal((await stored()).find(s=>s.sceneId === 'sc_one').duration, 10);
+const h3Run = n => generateH3(store, {
+  projectId: sceneProj.id, episodeId: spOneEp.id, skill: {}, askModel: {
+    async complete({system}) {
+      const pack = system.includes('H3:SCRIPT')
+        ? { scenes: [{ heading: '卧室', body: '她抬头。' }] }
+        : { shots: [{ duration: 4, six: { summary: 'Reaction', detailed_description: '<d>[Chinese] ' + '字'.repeat(n()) + '</d>' } }] };
+      return { text: JSON.stringify(pack) };
+    },
+  },
+});
+const beforeH3 = await stored();
+await assert.rejects(h3Run(() => 60), /11秒/);
+assert.deepEqual(await stored(), beforeH3);
+let h3Attempts = 0;
+await h3Run(() => ++h3Attempts === 1 ? 60 : 32);
+assert.equal(h3Attempts, 2);
+assert.equal((await stored())[0].duration, 10);
+const guideProject = await store.createProject('空间辅助图');
+const guideEp = guideProject.episodes[0].id;
+const imageData = Buffer.from('guide fixture');
+const guideFile = await store.putFile(guideProject.id,'guide','image',imageData,'image/png');
+await store.mutateProject(guideProject.id,p=>{
+  p.episodes[0].script.scenes=[{id:'door',heading:'第1场 夜·卧室',body:'她推门。'}];
+  p.assets=[
+    {id:'room',kind:'scene',name:'卧室',imageFile:guideFile.file},
+    {id:'reverseEye',kind:'variant',parentId:'room',name:'卧室 · 对向反向平视回望图',imageFile:guideFile.file},
+    {id:'eye',kind:'variant',parentId:'room',name:'平视图',imageFile:guideFile.file},
+    {id:'guide',kind:'variant',parentId:'room',name:'垂直正俯图',imageFile:guideFile.file}
+  ];
+});
+async function tryGuide(mode, vision, expected, main='eye', omit=false) {
+  await store.mutateProject(guideProject.id,p=>{p.episodes[0].script.scenes[0].spaceRefId=mode;});
+  await generateSceneShots(store,{projectId:guideProject.id,episodeId:guideEp,sceneId:'door',askModel:{
+    capability:async()=>({ok:true,image:vision}),
+    async complete({image,promptFor}){
+      if (vision && expected) assert.deepEqual(image.buffer,imageData);
+      else assert.ok(!image);
+      assert.equal(promptFor(Boolean(image)).includes('本场空间：'),!!expected);
+      return {text:JSON.stringify({shots:['A'].map(title=>({title,videoPrompt:title+' <Picture 1>',refs:omit ? [] : ['卧室']}))})};
+    }
+  }});
+  const episode=(await store.readProject(guideProject.id)).episodes[0];
+  assert.equal(episode.script.scenes[0].spaceRefId || '',mode);
+  for (const shot of episode.shots) {
+    assert.deepEqual(shot.refIds,expected ? [main,expected] : [main]);
+    assert.equal(shot.spaceRefId || '',expected);
+    assert.equal(shot.videoPrompt.includes('Use <Picture 2> as the scene layout reference only.'),!!expected);
+    assert.equal((shot.videoPrompt.match(/scene layout reference only/g)||[]).length,expected?1:0);
+  }
+}
+await tryGuide('',true,'guide');
+await tryGuide('eye',false,'eye','room');
+await tryGuide('',false,'guide','eye',true);
+await tryGuide('off',true,'');
+await store.mutateProject(guideProject.id,p=>{p.assets.find(a=>a.id==='eye').imageFile='';});
+await tryGuide('',false,'guide','room');
+await assert.rejects(tryGuide('gone',true,''),/辅助图已不可用/);
+console.log('SPACE GUIDE OK');
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('AUTOFILL TEST OK · model calls =', calls.length);
+
+import {ensureNarration, isNarrated, narrationLines} from '../h3.js';
+const voiceScene='动作与场面：灯光渐亮。\n旁白（画外音，画面无人物）：有些精彩，不需要很大。';
+const originalVo = 'detailed_description:\n[Shot 1] Wide.\n\noverall_soundscape:\nWind.';
+const silent=[{videoPrompt:originalVo}];
+assert.equal(ensureNarration(voiceScene,silent),'');
+const fixed=silent[0].videoPrompt;
+assert.ok(isNarrated(fixed));
+assert.match(fixed,/<d>\[Chinese\] 有些精彩，不需要很大。<\/d>\s+overall_soundscape:/);
+assert.equal(ensureNarration(voiceScene,silent),'');
+assert.equal(silent[0].videoPrompt,fixed);
+assert.ok(ensureNarration(voiceScene,[{videoPrompt:'wide'},{videoPrompt:'close'}]));
+assert.ok(ensureNarration(voiceScene,[{videoPrompt:'<d>[Chinese] 改了。</d>'}]));
+assert.ok(rewriteIssue(fixed,fixed.replace('off-screen narrator','actor')));
+const plainScene=[{videoPrompt:originalVo}];
+ensureNarration('动作：起风。',plainScene);
+assert.equal(plainScene[0].videoPrompt,originalVo);
+const sixVo=[{six:{detailed_description:'[Shot 1] A door.'}}];
+assert.equal(ensureNarration('旁白：门开了。',sixVo,true),'');
+assert.ok(isNarrated(sixVo[0].six.detailed_description));
+console.log('NARRATOR OK');

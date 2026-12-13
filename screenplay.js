@@ -32,7 +32,15 @@ export const SCREENPLAY_MAX = 400000;
 export const SCREENPLAY_MIN_CHARS = 30;
 
 /** 集标题行：`## 第1集 · 夜·出租屋` / `## 第1集：……` / `## 第1集`。 */
-const SECTION_RE = /^##\s*第\s*(\d+)\s*集\s*(?:[·・:：\-—|｜]\s*)?(.*)$/;
+const SECTION_RE = /^\s*##\s*第\s*([\d０-９零〇一二两三四五六七八九十百]+)\s*集\s*(?:[·・:：\-—|｜]\s*)?(.*)$/;
+function episodeNumber(label) {
+  const digits = label.normalize('NFKC').replace(/[〇两零一二三四五六七八九]/g,
+    c => c === '〇' ? '0' : c === '两' ? '2' : String('零一二三四五六七八九'.indexOf(c)));
+  if (/^\d+$/.test(digits)) return Number(digits);
+  const m = digits.match(/^(?:([1-9])百)?0?(?:([1-9]?)十)?(\d)?$/);
+  if (!m) return null;
+  return Number(m[1] || 0) * 100 + (m[2] === undefined ? 0 : Number(m[2] || 1) * 10) + Number(m[3] || 0);
+}
 /** 场标题行：`### 第1场 夜·出租屋玄关`（容错：`####` 也当场标题）。 */
 const SCENE_RE = /^#{3,4}\s*(.+?)\s*#*\s*$/;
 /** 没有 ### 时的兜底场号行：`第1场 …` / `场1 …`（允许加粗、方括号、井号前缀）。 */
@@ -78,8 +86,8 @@ export function splitScreenplay(text) {
   let cur = null;
   lines.forEach((line) => {
     const m = line.match(SECTION_RE);
-    if (m) {
-      cur = { no: num(m[1], sections.length + 1), title: str(m[2]).trim(), body: [] };
+    if (m && episodeNumber(m[1]) !== null) {
+      cur = { no: episodeNumber(m[1]), title: str(m[2]).trim(), body: [] };
       sections.push(cur);
       return;
     }
@@ -109,7 +117,10 @@ export function parseScreenplayScenes(sectionText) {
   const scenes = [];
   let cur = null;
   lines.forEach((line) => {
-    const m = line.match(SCENE_RE);
+    // 兼容粘贴的场号，要求场号后有分隔符，避免把“第一场雨”误当成场头。
+    const trimmed = line.trimStart();
+    const m = trimmed.match(SCENE_RE) ||
+      trimmed.match(/^(?:\*\*|__|【|\[)?((?:第\s*[\d０-９零〇一二两三四五六七八九十百]+\s*场|场\s*\d+)(?=$|[\s:：·、.。—\-】\]*_]).*)$/);
     if (m) {
       cur = { heading: cleanHeading(m[1]), body: [] };
       scenes.push(cur);

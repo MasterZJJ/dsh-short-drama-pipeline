@@ -496,6 +496,7 @@ async function runTaskVideo(v, opts) {
 }
 
 async function runSoraVideo(v, opts) {
+  if (Number(soraSeconds(opts.duration)) > 11) throw new Error('Sora 会将此时长扩展到12秒，请改为8秒以内或切换视频接口');
   const route = opts.route || videoRoute(v.baseUrl, 'sora');
   const baseUrl = v.baseUrl;
   const refs = Array.isArray(opts.referenceImages) ? opts.referenceImages.filter(Boolean) : [];
