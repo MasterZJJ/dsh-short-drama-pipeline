@@ -7,9 +7,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createStore } from '../store.js';
 import {
-  runAutoFill, normalizeStages, ensureSceneAngleCards, generateSceneShots, AUTOFILL_STAGES,
+  normalizeShotDraft, generateEpisodeShots, prepareScript, runAutoFill, normalizeStages, ensureSceneAngleCards, generateSceneShots, AUTOFILL_STAGES,
 } from '../autofill.js';
-import { splitScreenplay, composeScreenplay } from '../screenplay.js';
+import { scriptMaterial, splitScreenplay, composeScreenplay } from '../screenplay.js';
 import { generateH3, dialogueFloor, rewriteIssue } from '../h3.js';
 
 const sample = 'Picture 1 <Subject 1> (S1) <d>[Chinese] 明天早上，我们一起回家。</d>';
@@ -45,7 +45,7 @@ const askModel = {
     if (/改写成能直接拍的剧本/.test(all)) {
       const chapter = /本章原文：\n([\s\S]*)$/.exec(all);
       const source = chapter ? chapter[1] : '';
-      return { text: '### 第1场 夜·出租屋玄关\n\n' + source.slice(0, 90) + '\n她收起手机。她俯身。她拾起字条。她展开字条。她望向房门。她后退一步。\n\n苏晚（压着嗓子，气声发紧）：别开门。' };
+      return { text: '### 第1场 夜·出租屋玄关\n\n苏晚深夜回到出租屋玄关，楼道一片昏暗。她俯身，捡起门缝下的字条。\n苏晚：这是什么？\n她展开字条，抬头望向房门，后退一步。\n苏晚（压着嗓子，气声发紧）：别开门。\n苏晚：谁？' };
     }
     if (/立项策划/.test(all)) {
       return { text: JSON.stringify({ logline: '苏晚在深夜的出租屋门缝下捡到一张字条，想查清是谁写的，却发现自己被锁在屋里。', genre: '都市悬疑 · 亲情', audience: '18-35 女性，通勤碎片时间', tone: '克制、发冷，最后一口气热起来', notes: '不出现鬼' }) };
@@ -58,8 +58,8 @@ const askModel = {
     }
     if (/分镜师/.test(all)) {
       return { text: JSON.stringify({ shots: [
-        { title: '段01 门缝里的字条', duration: 8, videoPrompt: 'A medium shot of <Picture 1> in <Picture 2>, she looks down. <d>[Chinese] 这是什么？</d>', refs: ['图1', '图2'], voices: ['声1'] },
-        { title: '段02 抬头', duration: 8, videoPrompt: 'A close-up of <Picture 1>, she looks up at the door. <d>[Chinese] 谁？</d>', refs: ['图1'], voices: ['声1'] },
+        { title: '段01 门缝里的字条', duration: 8, videoPrompt: 'A medium shot of <Picture 1> in <Picture 2>, she comes home, bends and picks up the note. <d>[Chinese] 这是什么？</d>', coverage:[{id:'A1',quote:'comes home'},{id:'A2',quote:'picks up the note'}], refs: ['图1', '图2'], voices: ['声1'] },
+        { title: '段02 抬头', duration: 8, videoPrompt: 'A close-up of <Picture 1>, she unfolds the note, looks up at the door and steps back. <d>[Chinese] 别开门。</d> <d>[Chinese] 谁？</d>', coverage:[{id:'A3',quote:'unfolds the note'}], refs: ['图1'], voices: ['声1'] },
       ] }) };
     }
     if (/prompt engineer/.test(all)) {
@@ -91,6 +91,10 @@ assert.match(fresh.brief.logline, /苏晚/);
 assert.equal(fresh.bible.characters.length, 2);
 assert.equal(fresh.bible.scenes.length, 1);
 assert.equal(fresh.bible.props.length, 1);
+for (const a of fresh.assets) {
+  if (a.kind === 'voice') assert.ok(!a.prompt.includes(fresh.bible.styleAnchor));
+  else if (a.prompt) assert.ok(a.prompt.includes(fresh.bible.styleAnchor), a.kind);
+}
 assert.ok(fresh.assets.filter((a) => a.kind === 'character').every((a) => a.prompt), 'character cards have prompts');
 assert.ok(fresh.assets.filter((a) => a.kind === 'voice').every((a) => a.prompt), 'voice cards have prompts');
 const sceneCards = fresh.assets.filter((a) => a.kind === 'scene');
@@ -323,7 +327,8 @@ const spOneEp = spOne.episodes[0];
 assert.equal(spOneEp.stage, 'shots', 'the episode moves to the shots stage');
 assert.equal(spOneEp.shots.filter((s) => s.sceneId === 'sc_two').length, 1, 'other scenes keep their shots');
 assert.equal(spOneEp.shots.filter((s) => s.sceneId === 'sc_one').length, 1, 'this scene got the new shots');
-assert.equal(spOneEp.shots[spOneEp.shots.length - 1].sceneId, 'sc_one', 'without existing shots the new shots land at the end');
+assert.deepEqual(spOneEp.shots.map(s=>s.sceneId), ['sc_one','sc_two'], 'new shots precede the next scene');
+assert.equal(spOneEp.shots[1].id, 'sh_other');
 // 再跑同一场：替换掉这一场原来的段，位置不动，别的场还是不动。
 await store.mutateProject(sceneProj.id,p=>{p.brief.targetDuration=480;});
 const sceneOut2 = await generateSceneShots(store, {
@@ -332,7 +337,7 @@ const sceneOut2 = await generateSceneShots(store, {
 assert.deepEqual(sceneCalls[1],sceneCalls[0], "changing episode target must not change the shot prompt");
 assert.equal(sceneOut2.replaced, 1, 'the previous shots of this scene are replaced');
 const spTwo = await store.readProject(sceneProj.id);
-assert.equal(spTwo.episodes[0].shots[0].id, 'sh_other', 'the other scene keeps its position');
+assert.equal(spTwo.episodes[0].shots[1].id, 'sh_other', 'the other scene keeps its position after regeneration');
 assert.equal(spTwo.episodes[0].shots.filter((s) => s.sceneId === 'sc_one').length, 1, 'regenerating a scene does not accumulate shots');
 
 // 再跑一次资产库：已有的场景机位卡不能翻倍。
@@ -407,6 +412,7 @@ await assert.rejects(retryScene(async()=>response('[Shot 2] At 00:11.000, a cut'
 await assert.rejects(retryScene(async()=>response('<Picture 2>')), /超出本段引用范围/);
 await assert.rejects(retryScene(async()=>response('<d>[Chinese] ' + '长'.repeat(37) + '</d>')), /超过11秒/);
 assert.deepEqual(await stored(), oldShots);
+await store.mutateProject(sceneProj.id,p=>{p.episodes[0].script.scenes[0].body='李阳：'+'字'.repeat(32);});
 let attempts = 0;
 await retryScene(async()=>response(++attempts === 1 ? '<d>未闭合' : '<d>[Chinese] ' + '字'.repeat(32) + '</d>'));
 assert.equal(attempts, 2);
@@ -415,7 +421,7 @@ const h3Run = n => generateH3(store, {
   projectId: sceneProj.id, episodeId: spOneEp.id, skill: {}, askModel: {
     async complete({system}) {
       const pack = system.includes('H3:SCRIPT')
-        ? { scenes: [{ heading: '卧室', body: '她抬头。' }] }
+        ? { scenes: [{ heading: '卧室', body: '她抬头。\n她：'+'字'.repeat(32) }] }
         : { shots: [{ duration: 4, six: { integrated_multimodal_description: '[Shot 1] (S1) <d>[Chinese] ' + '字'.repeat(n()) + '</d>',overall_soundscape:'Wind.',non_diegetic_music:'N/A' } }] };
       return { text: JSON.stringify(pack) };
     },
@@ -445,7 +451,9 @@ async function tryGuide(mode, vision, expected, main='eye', omit=false) {
   await store.mutateProject(guideProject.id,p=>{p.episodes[0].script.scenes[0].spaceRefId=mode;});
   await generateSceneShots(store,{projectId:guideProject.id,episodeId:guideEp,sceneId:'door',askModel:{
     capability:async()=>({ok:true,image:vision}),
-    async complete({image,promptFor}){
+    async complete({image,promptFor,system}){
+      assert.match(system,/每个 \[Shot N\] 独立写明/);
+      assert.match(promptFor(Boolean(image)),/当前场景「卧室」/);
       if (vision && expected) assert.deepEqual(image.buffer,imageData);
       else assert.ok(!image);
       assert.equal(promptFor(Boolean(image)).includes('本场空间：'),!!expected);
@@ -469,6 +477,92 @@ await store.mutateProject(guideProject.id,p=>{p.assets.find(a=>a.id==='eye').ima
 await tryGuide('',false,'guide','room');
 await assert.rejects(tryGuide('gone',true,''),/辅助图已不可用/);
 console.log('SPACE GUIDE OK');
+{
+  const seed=await store.createProject('分场来源');
+  const doc='# 短片\n## 设定\n无对白\n## 分镜剧本\n### 第一幕 雨夜\n旁白：听雨。\n### 第二幕 黎明\n天亮。\n## 导演说明\n不要拆入正文。\n';
+  const project=await store.mutateProject(seed.id,p=>{
+    p.screenplay.text=doc;
+    p.bible.styleAnchor='ink wash';
+  });
+  const ep=project.episodes[0];
+  const opts={mode:'ai',source:'auto',template:'自定义 {{chapterText}}'};
+  const source=scriptMaterial(project,ep,opts);
+  assert.equal(source.text,doc);
+  assert.equal(source.acts,2);
+  assert.equal(source.rows[1].body,'天亮。');
+  const preview=prepareScript(project,ep,{},opts);
+  assert.ok(preview.request.system.includes('自定义 '+doc));
+  assert.ok(preview.request.system.includes('ink wash'));
+  const args={projectId:seed.id,episodeId:ep.id,stages:['script']};
+  await runAutoFill(store,{...args,scriptOptions:opts,askModel:{async complete(r){
+    assert.equal(r.system,preview.request.system);
+    assert.equal(r.promptFor(false),preview.request.prompt);
+    return {text:JSON.stringify({scenes:[{heading:'雨',body:'旁白：听雨。'}]})};
+  }}});
+  const first=await store.readProject(seed.id);
+  assert.equal(first.episodes[0].script.scenes.length,1);
+  assert.equal(scriptMaterial(first,first.episodes[0],{source:'scenes'}).rows.length,1);
+  await runAutoFill(store,{...args,scriptOptions:{mode:'copy'}});
+  const second=await store.readProject(seed.id);
+  assert.equal(second.episodes[0].script.scenes.length,2);
+  assert.equal(second.screenplay.text,doc);
+  assert.throws(()=>prepareScript(project,ep,{}, {mode:'copy',source:'custom',custom:'纯文字'}),/没有识别/);
+  const multi={...project,episodes:[ep,{id:'e2',script:{scenes:[]}}],novel:{chapters:[{index:2,text:'小说正文'}]},screenplay:{text:'## 第一集\n甲\n## 第２集\n乙'}};
+  assert.equal(scriptMaterial(multi,multi.episodes[1]).text,'乙');
+  assert.equal(scriptMaterial(multi,ep,{source:'chapter',chapter:'2'}).text,'小说正文');
+  assert.equal(scriptMaterial(multi,ep,{source:'custom',custom:'新文'}).text,'新文');
+  assert.equal(scriptMaterial(multi,ep,{source:'full'}).text,multi.screenplay.text);
+  console.log('SCRIPT MATERIAL + PREVIEW + MODEL-FREE COPY OK');
+}
+{
+  const draft={refs:['图１','图1','图2'],voices:['声1','声1'],voiceSpeakers:['S1','S1'],
+    videoPrompt:'[Shot 1] <Picture 2> <Picture 3> <Audio 2> <d>Picture 2</d>\n[Shot 3]: At ３.５s, cut.'};
+  normalizeShotDraft(draft,ts=>ts.map(id=>({id})),id=>({id}));
+  assert.equal(draft.videoPrompt,'[Shot 1] <Picture 1> <Picture 2> <Audio 1> <d>Picture 2</d>\n[Shot 2] At 00:03.500, cut.');
+  assert.deepEqual(draft.voiceSpeakers,['S1']);
+  assert.deepEqual(draft.refs,['图1','图2']);
+  const seed=await store.createProject('逐场恢复');
+  await store.mutateProject(seed.id,p=>{
+    p.episodes[0].script.scenes=[1,2,3].map(i=>({id:'sc_'+i,heading:'第'+i+'场',body:'雨停了。'}));
+    p.episodes[0].shots=[{id:'sh_keep',sceneId:'sc_2',videoPrompt:'old',videoFile:'keep.mp4'}];
+  });
+  let fail=true,stop=false,calls=0,conflict=false;
+  async function run(sceneIds) {
+    const job={};
+    const askModel={capability:async()=>({ok:true}),complete:async req=>{
+      calls++;
+      const trace=job.traces.at(-1);
+      if(stop) job.stopRequested=true;
+      if(conflict) await store.mutateProject(seed.id,p=>{p.name='用户修改';});
+      const prompt=req.promptFor(false);
+      if(trace.calls.length>1) assert.match(prompt,/待修复的原稿/);
+      if(trace.no===2 && !conflict) assert.match(prompt,/上一场末镜落点/);
+      return {text:JSON.stringify({shots:[{duration:8,videoPrompt:'[Shot 1] Wide.\n[Shot 2] '+(fail && trace.no===2?'':'At 00：03.500')+', cut.',handoffs:[{exit:'left'},{exit:'right'}]}]})};
+    }};
+    const result=await generateEpisodeShots(store,{projectId:seed.id,episodeId:seed.episodes[0].id,
+      baseRev:(await store.readProject(seed.id)).rev,replace:true,sceneIds,askModel,job});
+    return result;
+  }
+  const partial=await run();
+  assert.equal(partial.report.saved,2);
+  assert.equal(partial.report.failed[0].no,2);
+  assert.equal(partial.project.episodes[0].shots[1].videoFile,'keep.mp4');
+  fail=false;calls=0;
+  await run(['sc_2']);
+  assert.equal(calls,1);
+  stop=true;
+  const paused=await run();
+  assert.deepEqual(paused.report.remaining,['sc_2','sc_3']);
+  stop=false;calls=0;
+  const resumed=await run(paused.report.remaining);
+  assert.equal(calls,2);
+  assert.deepEqual(resumed.project.episodes[0].shots.map(s=>s.sceneId),['sc_1','sc_2','sc_3']);
+  conflict=true;
+  const guarded=await run();
+  assert.equal(guarded.report.saved,0);
+  assert.equal(guarded.project.name,'用户修改');
+  console.log('SHOT NORMALIZATION + PARTIAL SAVE + RETRY + STOP + CONFLICT OK');
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('AUTOFILL TEST OK · model calls =', calls.length);
 

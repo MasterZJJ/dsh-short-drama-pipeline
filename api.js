@@ -100,7 +100,7 @@ export async function generateImage(settings, { prompt, kind, aspect, projectNam
   if (!String(prompt || '').trim()) throw new Error('提示词为空，无法生成');
   const refs = (Array.isArray(referenceImages) ? referenceImages : [])
     .filter((r) => r && r.buffer && r.buffer.length).slice(0, 4);
-  const fullPrompt = [String(prompt).trim(), styleAnchor ? ('Overall visual anchor: ' + styleAnchor) : '', aspect ? ('Target aspect ratio: ' + aspect) : ''].filter(Boolean).join('\n');
+  const fullPrompt = [String(prompt).trim(), styleAnchor && !String(prompt).includes(styleAnchor) ? ('Overall visual anchor: ' + styleAnchor) : '', aspect ? ('Target aspect ratio: ' + aspect) : ''].filter(Boolean).join('\n');
   const size = imageSizeForAspect(aspect, img.size);
   const url = joinApi(img.baseUrl, refs.length ? '/images/edits' : '/images/generations');
   let res;

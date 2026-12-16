@@ -10,6 +10,7 @@
  * The store is deliberately dependency-free: routes, agent tools and tests all
  * call the same functions, so the browser and the conversation see one truth.
  */
+import {environment} from './environment.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -201,25 +202,13 @@ function normalizeEntity(x) {
   return { id: str(x && x.id) || uid('en'), name: str(x && x.name), desc: str(x && x.desc) };
 }
 // 辅助图只是同一空间的另一视角，不创建新的 Subject。只替换插件生成的整行。
-export function layoutPrompt(text, picture) {
-  const line = n => 'Use <Picture ' + n + '> as the scene layout reference only. Preserve the same room geometry, door and window positions, furniture placement, light direction and movement paths. Keep the scripted camera angle, not the reference viewpoint.';
-  const clean = str(text).replace(/^Use <Picture (\d+)> as the scene layout reference only\.[^\r\n]*(?:\r?\n|$)/gm,
-    (match,n) => match.trimEnd() === line(n) ? '' : match);
-  if (!clean.trim() || picture < 1) return clean.trimEnd();
-  const block = /^subject_definitions\s*:[ \t]*\r?\n/im.exec(clean);
-  if (!block) return line(picture) + '\n' + clean;
-  const start = block.index + block[0].length;
-  const rest = clean.slice(start);
-  const next = rest.search(/^[ \t]*(?:summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:/im);
-  const pos = next < 0 ? clean.length : start + next;
-  const before = clean.slice(0,pos).trimEnd();
-  return before + '\n' + line(picture) + clean.slice(before.length);
-}
+export const {layoutPrompt}=environment;
 
 function normalizeScene(x, i) {
   return {
     id: str(x && x.id) || uid('sc'),
     heading: str(x && x.heading),
+    ...(x && x.sceneAssetId ? {sceneAssetId:str(x.sceneAssetId)} : {}),
     ...(x && x.spaceRefId ? { spaceRefId: str(x.spaceRefId) } : {}),
     body: str(x && x.body),
     no: i + 1,
@@ -534,7 +523,7 @@ export function normalizeProject(raw) {
       s.refIds = arr(s.refIds).filter((id) => assetIds.has(id)).slice(0, MAX_SHOT_REFS);
       if (s.spaceRefId || s.videoPrompt.includes('as the scene layout reference only.')) {
         const number = s.spaceRefId ? s.refIds.indexOf(s.spaceRefId) + 1 : 0;
-        s.videoPrompt = layoutPrompt(s.videoPrompt, number);
+        s.videoPrompt = layoutPrompt(s.videoPrompt, number, environment.references(project,s).info, true);
         if (!number) delete s.spaceRefId;
       }
       s.assetIds = s.refIds.filter((id) => !boardIds.has(id));

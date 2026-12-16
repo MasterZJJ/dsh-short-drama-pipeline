@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { probeMedia } from './render.js';
 import { videoRoute, soraSeconds, h3Ratio, h3Resolution } from './api.js';
+import {environment} from './environment.js';
 import { layoutPrompt } from './store.js';
 
 export const referenceFields = ['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music'];
@@ -26,6 +27,8 @@ export function instructions(brief={},special=false) {
     special ? '本入口以 six 对象返回六字段，按所列素材名填写 refs。' :
       '确实无素材的纯文本段改用 T2VA 三字段 integrated_multimodal_description、overall_soundscape、non_diegetic_music。无图不能仅挂音色，缺少指定资产时不可自行改为纯文本。',
     'Picture 按 refs 位置编号，Subject 按画面内容独立编号。主体可引用多图，一图可定义多人。角色外观与场景、道具来源写入定义。分镜图直接定义 Picture 的构图用途和镜号。不要推断素材是首尾帧。',
+    '每个 [Shot N] 独立写明所处环境、景深和光源作用，包括反打和人物近景。大全景交代空间规模，全景交代地标与站位，中景交代身后层次，近景保留可辨的虚化背景，特写写环境色、轮廓光和散景，大特写可只写受光与反射。不可为了交代环境拉远镜头。',
+    '角色图仅锁定脸、头发、体型和服装，道具图仅锁定形状、比例、颜色与材质。忽略素材展示底、展示台、棚拍光和参考姿势，按当前场景重新布光。场景主图贯穿同场所有镜头，保持地标、空间、色调与光向；辅助图只给布局，不锁机位。换景、闪回、黑场、白光和明确的纯色背景遵从剧本。',
     'summary 以 [reference generation] 开始并说明引用用途。retention_analysis 每项写出镜号和保留关系 fully_preserved / partially_preserved / attribute_transfer / weak_reference。不要在此写 S 编号。',
     '六字段在首镜前交代风格、光位和空间，三字段在首镜内写。每镜独立成行。首镜 [Shot 1] 不加切点，后续 [Shot 2] At 00:03.500, the camera cuts to ... 按实际时间递增。交代上一镜动作落点、本镜起点和同步声，服从剧本转向。无后期配乐写 N/A。',
     '每位发声者按本段首次发声分配 (S1)、(S2) 等，跨镜沿用。已定义主体按 <Subject N> (Sx) 写。旁白 The off-screen narrator (Sx) says in an off-screen voiceover: <d>[Chinese] 原句</d>，空镜不加人。有画面对应角色时写闭唇。只在一句跨镜时于两侧用 <scenetrans> 并写明声音连续。不能截断原句。',
@@ -127,7 +130,52 @@ function speakerMap(text,events,voices,bindings) {
   return mapped;
 }
 
-function compose(text,events,pictures,voices,speakers,duration,style) {
+// These instructions exist only on the request copy. They never change the
+// editable prompt, handoff hash or reference order.
+function referenceNotes(refs) {
+  const notes=[];
+  if(refs.character.length) notes.push(refs.character.join(', ')+': character identity, hair, build and wardrobe only. Follow scripted poses.');
+  if(refs.prop.length) notes.push(refs.prop.join(', ')+': prop shape, proportions, color and material only.');
+  if(refs.character.length || refs.prop.length) notes.push('Discard character and prop sheet backdrops, display stands and studio lighting. Relight subjects in the scripted setting.');
+  if(refs.scene.length) notes.push(refs.scene.join(', ')+': use the matching location for every shot there, including reverse angles and close-ups. Preserve spatial depth, palette and light direction. Follow scripted changes of place, flashbacks, light changes, solid backgrounds and transitions.');
+  return notes;
+}
+function locationCue(info) {
+  const cues=[];
+  if(/树干|主干|tree trunk/i.test(info)) cues.push('tree trunk');
+  if(/云海|云层|cloud sea|sea of clouds/i.test(info)) cues.push('layered clouds');
+  if(/悬崖|崖顶|cliff/i.test(info)) cues.push('cliff contours');
+  if(/石柱|stone pillars?/i.test(info)) cues.push('stone columns');
+  if(/村落|村庄|village/i.test(info)) cues.push('village silhouettes');
+  return cues.slice(0,2).join(' and ');
+}
+function reinforceCuts(text,refs) {
+  if(!refs.scene.length || refs.places.size!==1 || !(refs.character.length || refs.prop.length)) return text;
+  const action=actionText(text);
+  const heading=[...text.matchAll(headingRE)].find(m=>['integrated_multimodal_description','detailed_description'].includes(m[1]));
+  const start=text.indexOf(action,heading?heading.index+heading[0].length:0);
+  if(!action || start<0) return text;
+  const source=refs.scene.join(', ');
+  const cue=locationCue(refs.info);
+  const preamble=action.split(/\[Shot\s+\d+\]/i)[0];
+  // Only reuse explicitly stated lighting. Never infer a new source from the genre.
+  const fire=preamble.match(/\b(?:crimson|red-gold|golden|orange|scarlet) (?:divine )?fire\b/i)?.[0];
+  const illumination=fire ? ' Let the established '+fire+' cast rim light and colored reflections on visible surfaces.' :
+    ' Carry the scene light direction and color into contours and surface reflections.';
+  const updated=action.replace(/<d>[\s\S]*?<\/d>|\[Shot\s+\d+\](?:<d>[\s\S]*?<\/d>|(?!\[Shot\s+\d+\])[\s\S])*/gi,full=>{
+    if(!full.startsWith('[')) return full;
+    const body=full;
+    const c=environment.inspect(body);
+    if(c.change || !c.near || (c.lit && (c.located || c.tight))) return full;
+    const backdrop=c.tight || c.located ? '' : ' Retain the softly defocused '+(cue||'location landmarks')+' behind the subject where visible.';
+    const lighting=c.lit?'':illumination;
+    const anchor=' Match the setting and light of '+source+' at this framing.'+backdrop+lighting;
+    return full.trimEnd()+anchor+full.slice(full.trimEnd().length);
+  });
+  return text.slice(0,start)+updated+text.slice(start+action.length);
+}
+
+function compose(text,events,pictures,voices,speakers,duration,style,refs,warnings) {
   const f=fields(text);
   const structured=referenceFields.every(k=>Object.hasOwn(f,k));
   const voiceLines=voices.map((v,i)=>'<Audio '+(i+1)+'> supplies only the vocal timbre'+
@@ -164,7 +212,16 @@ function compose(text,events,pictures,voices,speakers,duration,style) {
     notes.push('Speak every tagged line exactly once in order, in its indicated language. Keep each voice with its assigned speaker. Continue split lines across cuts without repetition.');
     if(events.some(e=>e.voiceover)) notes.push('Narration is off-screen Mandarin voice-over for Chinese lines. Keep any scripted on-screen speech separate. Never show the narrator or lip-sync narration.');
   }else notes.push('No speech, no voice-over, no narration, no reading of any text aloud. '+(f.non_diegetic_music?'Follow the specified soundscape and music.':'Diegetic ambience and foley only.'));
-  const prompt=[text,...notes].join('\n');
+  const original=[text,...notes].join('\n');
+  const roleNotes=referenceNotes(refs);
+  let prompt=[reinforceCuts(text,refs),...roleNotes,...notes].join('\n');
+  // Optional continuity guidance must never turn a valid old submission into
+  // an over-limit request. Keep the original script and mandatory instructions.
+  if(prompt.length>12000 && original.length<=12000) {
+    prompt=[text,...roleNotes,...notes].join('\n');
+    if(prompt.length>12000) prompt=original;
+    warnings.push('提示词接近长度上限，已省略部分环境补充说明，原稿未截断');
+  }
   if(prompt.length>12000) throw Error('最终请求超过本地 12000 字符限制 '+(prompt.length-12000)+' 字符，请精简后再提交。原稿未截断');
   return prompt;
 }
@@ -179,7 +236,8 @@ export async function prepareVideo(store,settings,project,shot,probe=probeMedia)
   const refs=shot.refIds||[];
   const guide=shot.spaceRefId?refs.indexOf(shot.spaceRefId)+1:0;
   if(shot.spaceRefId&&!guide) throw Error('缺少已指定的场景辅助图');
-  const text=layoutPrompt(String(shot.videoPrompt||'').trim(),guide);
+  const environmentRefs=environment.references(project,shot,refs);
+  const text=layoutPrompt(String(shot.videoPrompt||'').trim(),guide,environmentRefs.info);
   if(!text) throw Error('缺少提示词正文');
   const events=speechEvents(text);
   const ids=events.length?(shot.voiceIds||[]):[];
@@ -190,7 +248,7 @@ export async function prepareVideo(store,settings,project,shot,probe=probeMedia)
   if(issue) throw Error(issue);
   if(/<\/?d>/i.test(text.replace(/<d>[\s\S]*?<\/d>/gi,''))) throw Error('台词标签不完整');
   checkRefs(text,refs.length,ids.length);
-  const warnings=[];
+  const warnings=environment.review(text,environmentRefs);
   if(duration!==seconds) warnings.push('当前接口将 '+duration+' 秒映射为 '+seconds+' 秒');
   const structure=fields(text);
   if(structure.integrated_multimodal_description && refs.length) warnings.push('三字段稿绑定了参考图，请核对是否需要重新生成六字段稿');
@@ -229,7 +287,7 @@ export async function prepareVideo(store,settings,project,shot,probe=probeMedia)
   if(voices.reduce((sum,x)=>sum+(x.seconds||0),0)>15.00001) throw Error('音色参考合计超过15秒，请缩短或重选');
   const speakers=speakerMap(text,events,voices,shot.voiceSpeakers);
   voices.forEach((v,i)=>{v.speaker=speakers[i];if(!v.speaker)warnings.push(v.name+' 缺少明确的 S 编号，请核对旧稿');});
-  const prompt=compose(text,events,pictures,voices,speakers,seconds,project.bible?.styleAnchor);
+  const prompt=compose(text,events,pictures,voices,speakers,seconds,project.bible?.styleAnchor,environmentRefs,warnings);
   checkRefs(prompt,images.length,audios.length);
   const aspect=shot.aspect||project.brief.aspect||'9:16';
   const resolution=Number(shot.resolution)||768;
@@ -277,6 +335,10 @@ export function localEdit(source,template,guide) {
       seen.add(item.shotId);
       const text=item.text.trim();
       if(!text||/[\r\n]|\[Shot\s|Screen direction:|(?:subject_definitions|overall_soundscape|non_diegetic_music):/i.test(text)||locked(text)!==locked(line.text)) fail();
+      // Ignore just an edit that would strip a close-up of its last
+      // environment cue. Other valid edits can still be applied.
+      const prior=environment.inspect(line.text),next=environment.inspect(text);
+      if(prior.near && !prior.change && ((prior.lit && !next.lit) || (prior.located && !next.located))) continue;
       if(text!==line.text) changes.push({shotId:line.shotId,start:line.start,before:line.text,after:text});
     }
     return changes.sort((a,b)=>b.start-a.start).reduce((s,c)=>s.slice(0,c.start)+c.after+s.slice(c.start+c.before.length),source);

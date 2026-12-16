@@ -41,6 +41,57 @@ function episodeNumber(label) {
   if (!m) return null;
   return Number(m[1] || 0) * 100 + (m[2] === undefined ? 0 : Number(m[2] || 1) * 10) + Number(m[3] || 0);
 }
+export function scriptMaterial(project, ep, options = {}) {
+  const doc = String(project.screenplay?.text || '').trim() ? String(project.screenplay.text) : '';
+  const index = project.episodes.findIndex(e=>e.id===ep.id);
+  const no = Number(ep.chapterIndex)>0 ? Number(ep.chapterIndex) : index+1;
+  const chapters = project.novel?.chapters || [];
+  const chapter = chapters.find(c=>Number(c.index)===Number(options.chapter || no));
+  const sections = [];
+  let current;
+  for (const line of doc.split(/\r?\n/)) {
+    const m = line.match(/^\s*##\s*第\s*([\d０-９零〇一二两三四五六七八九十百]+)\s*集/);
+    if (m) {
+      current = {no:episodeNumber(m[1]), lines:[]};
+      sections.push(current);
+    } else if (current) current.lines.push(line);
+  }
+  const section = sections.find(s=>s.no===no);
+  const single = project.episodes.length===1 && sections.length<=1;
+  const scenes = ep.script?.scenes || [];
+  const sources = {
+    full:doc,
+    episode:section ? section.lines.join('\n').trim() : single && !sections.length ? doc : '',
+    chapter:String(chapter?.text || '').trim(),
+    scenes:scenes.map((s,i)=>'### '+(s.heading || '第'+(i+1)+'场')+'\n\n'+s.body).join('\n\n').trim(),
+    custom:String(options.custom || '').trim(),
+  };
+  const key = !options.source || options.source==='auto'
+    ? single && doc ? 'full' : sources.episode ? 'episode' : sources.chapter ? 'chapter' : 'scenes'
+    : options.source;
+  if (!Object.hasOwn(sources,key)) throw Error('未知素材来源');
+  const text=sources[key];
+  const lines=text.split(/\r?\n/);
+  const named=/^\s*(?:#{1,6}\s*)?(?:\*\*|__|【|\[)?((?:第\s*[\d０-９零〇一二两三四五六七八九十百]+\s*[幕场]|场\s*\d+)(?=$|[\s:：·、.。—\-】\]*_]).*)$/;
+  const explicit=lines.some(line=>named.test(line));
+  let part;
+  let acts=0;
+  const parts=[];
+  for (const line of lines) {
+    const match=line.match(named) || (!explicit && line.match(/^\s*#{3,4}\s+(.+)$/));
+    if (match) {
+      const heading=match[1].replace(/\*\*|__/g,'').replace(/[】\]]$/,'').trim();
+      if (/^第[^场幕]*幕/.test(heading)) acts++;
+      part={heading,body:[]};
+      parts.push(part);
+    } else if (/^\s*#{1,2}\s+/.test(line)) part=null;
+    else if (part) part.body.push(line);
+  }
+  const rows=key==='scenes' ? scenes.map(({heading,body})=>({heading,body}))
+    : parts.map(s=>({heading:s.heading,body:s.body.join('\n').trim()})).filter(s=>s.body);
+  return {key,text,no,rows,acts,chapterTitle:key==='chapter'?chapter?.title:''};
+}
+
 /** 场标题行：`### 第1场 夜·出租屋玄关`（容错：`####` 也当场标题）。 */
 const SCENE_RE = /^#{3,4}\s*(.+?)\s*#*\s*$/;
 /** 没有 ### 时的兜底场号行：`第1场 …` / `场1 …`（允许加粗、方括号、井号前缀）。 */

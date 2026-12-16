@@ -105,6 +105,7 @@ export const BUILTIN_PROMPTS = {
     '- 每段 4-11 秒，短场只出一段。超时才按动作或对白停顿拆段。',
     '- videoPrompt 就是提示词正文：参考图按顺序写成 <Picture N>（N = refs 里的「图N」顺序），voices 按首次发声顺序列音色卡编号，含旁白。音色由程序挂载，正文不写 <Audio N>。',
     '- videoPrompt 里写清景别 / 机位高度与角度 / 运镜 / 光位 / 主体动作 / 环境声；台词写在 <d>[Chinese] 台词</d> 里，并且和 refs、voices 对得上。',
+    '- 同场的每个镜头都交代可见环境和光照，反打、近景也要留有空间依据。角色和道具参考图只锁定外观，背景和光照由所在场景决定。',
     '- 全片画风（视觉总锚）是「{{styleAnchor}}」：每段的色调、光线与质感都要服从它，不要一段一个风格。',
     '- 使用参考素材时 videoPrompt 内依次使用六个独立标题行：subject_definitions:、summary:、retention_analysis:、detailed_description:、overall_soundscape:、non_diegetic_music:。正文英文，中文台词保留原文。镜头和画外旁白写入当前模式的动作描述字段，声场只写环境声与拟音。无配乐写 N/A。',
     '已知：本集 {{episodeTitle}}；本集分场清单：{{sceneList}}；当前是第 {{sceneIndex}}/{{sceneCount}} 场 {{sceneHeading}}：{{sceneBody}}；画幅 {{aspect}}；可用素材 {{assets}}；可用音色 {{voices}}。',
@@ -115,6 +116,7 @@ export const BUILTIN_PROMPTS = {
     'Rewrite the prompt the user gives you so that it shoots better. Keep every fact: same subjects, same action, same space, same light, same dialogue, same <Picture N> / <Subject N> / <Audio N> mapping, same language as the original.',
     'Rules:',
     '- Edit locally within each existing shot. Preserve framing, camera movement, lighting, blocking and sound.',
+    '- Preserve each shot’s visible surroundings, depth, light source and reflected color. Keep intentional changes of place, fades and flashbacks.',
     '- Make each action physically visible. Preserve the existing cuts and numbered shots in each segment.',
     '- Copy every timestamp exactly, in its original shot. Keep the same shot count and duration.',
     '- Keep dialogue inside <d>[Chinese] ...</d>: do not translate it, do not add lines the user did not write.',
@@ -230,6 +232,17 @@ export function sceneAngleRule(settings) {
 }
 
 /** 生成一张标准机位卡的提示词：视角句 + 用户补充规则 + 场景设定。 */
+// Keep the camera/layout first. A missing English style clause falls back to the saved anchor.
+export function finishAssetPrompt(text, kind, anchor) {
+  const style = str(anchor).trim();
+  const raw = str(text).trim();
+  if (!style || kind === 'voice' || kind === 'final') return raw;
+  const body = raw.replace(/\nProject visual style: [^\n]*$/i, '').trim();
+  if (!body || body.includes(style)
+      || (kind !== 'angle' && /(?:^|\s)Visual style:\s*[^\n]{12,}/i.test(body))) return body;
+  return body + '\nProject visual style: ' + style.replace(/\s+/g, ' ');
+}
+
 export function buildSceneAnglePrompt(settings, { key, name, desc, draft, styleAnchor, projectName }) {
   const spec = SCENE_ANGLE_SPECS.find((x) => x.key === str(key));
   if (!spec) throw new Error('未知场景机位: ' + str(key));
@@ -248,7 +261,7 @@ export function buildSceneAnglePrompt(settings, { key, name, desc, draft, styleA
         + vars.desc
       : '',
   ];
-  return lines.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  return finishAssetPrompt(lines.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(), 'angle', vars.styleAnchor);
 }
 
 /** 弹窗里能点的变量；只作说明与插入，实际替换按 renderTemplate 做。 */
@@ -506,6 +519,14 @@ export function buildAssetPrompt({
           : 'An attached reference image is the source of truth for ' + subjectWord + '. Describe what is actually visible: ' + visibleBits + '. Do not redesign it and do not invent a different subject.')
         : 'There is no attached image. Build the prompt from the canonical description above; keep it concrete and shootable.'),
   ];
+  if (!isVoice && str(styleAnchor).trim()) {
+    const scope = subjectKind === 'scene'
+      ? 'Apply the palette, atmosphere, architectural language, lighting and depth to this location. Keep the specified viewpoint and geometry.'
+      : subjectKind === 'character' || subjectKind === 'prop'
+        ? 'Express the period and rendering through surfaces, fabric, skin or object finish as applicable. Preserve the sheet layout, neutral background and even light where specified.'
+        : 'Apply the visual language to this subject and preserve the required composition.';
+    lines.push('Required in the finished English image prompt: integrate the current project visual anchor into concrete visible details and end with "Visual style: " followed by a concise English rendering of its medium, named renderer/technology, period, palette and material treatment where specified. Keep distinctive terms and fit this clause within the word budget. Replace outdated style from drafts, masters or references while preserving identity, state, layout, geometry and actual object colours. Do not import unrelated subjects or scenery. ' + scope);
+  }
   return { system: lines.filter(Boolean).join('\n'), rule: renderTemplate(rule, vars) };
 }
 

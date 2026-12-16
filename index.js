@@ -19,15 +19,16 @@ import {
 import { generateImage, generateVideo, synthesizeSpeech, fillPrompt, imageSizeForAspect } from './api.js';
 import {
   PROMPT_KEYS, PROMPT_VARS, BUILTIN_PROMPTS, buildAssetPrompt,
-  customPrompt, promptFor, renderTemplate, anchorSceneCamera,
+  customPrompt, promptFor, renderTemplate, anchorSceneCamera, finishAssetPrompt,
   BUILTIN_STYLES, stylePresetsOf, styleById,
 } from './prompts.js';
 import { renderMovie, probeMedia, checkTools } from './render.js';
+import {environment} from './environment.js';
 import { prepareVideo, localEdit } from './h3-prompt.js';
 import { H3_SKILL_NAME, loadH3Skill, generateH3, extractJson, rewriteIssue, rewriteGuide } from './h3.js';
 import {
-  runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
-  generateSceneShots,
+  prepareScript, runAutoFill, normalizeStages, AUTOFILL_STAGES, AUTOFILL_STAGE_LABEL, ensureSceneAngleCards,
+  generateSceneShots, generateEpisodeShots,
 } from './autofill.js';
 import {
   screenplayText, screenplayChars, splitScreenplay,
@@ -36,7 +37,7 @@ import {
 export const inject = ['webServer', 'tools'];
 
 const API_BASE = '/short-drama-pipeline/api';
-const VERSION = '0.49.0';
+const VERSION = '0.49.12';
 const MAX_REF_IMAGES = MAX_SHOT_REFS;
 
 function resolveCwd(ctx) {
@@ -755,7 +756,7 @@ async function translatePromptText(ctx, { text, target }) {
  * 模板在宿主侧渲染：{{title}} / {{duration}} / {{aspect}} / {{refs}} / {{voices}} / {{maxWords}}；
  * 原文作为 user 消息单独附上，所以模板里不用再写一遍。
  */
-async function optimizePromptText(ctx, { text, settings, vars, guideNumber }) {
+async function optimizePromptText(ctx, { text, settings, vars, guideNumber, guideInfo }) {
   const input = layoutPrompt(str(text).trim(), 0);
   if (!input) throw new Error('参考提示词为空，没有可优化的内容');
   if (input.length > 8000) throw new Error('参考提示词太长（上限 8000 字），先精简再优化');
@@ -775,11 +776,11 @@ async function optimizePromptText(ctx, { text, settings, vars, guideNumber }) {
   const merged = edit.merge(out);
   const issue = rewriteIssue(input, merged, vars?.duration);
   if (issue) throw new Error(issue);
-  return { text: layoutPrompt(merged, guideNumber || 0), changes:edit.changes };
+  return { text: layoutPrompt(merged, guideNumber || 0, guideInfo), changes:edit.changes };
 }
 
 
-async function generateAsset(store, { projectId, assetId }) {
+async function generateAsset(store, { projectId, assetId, batch }) {
   const settings = await store.getSettings();
   const project = await store.readProject(projectId);
   if (!project) throw new Error('项目不存在');
@@ -801,7 +802,19 @@ async function generateAsset(store, { projectId, assetId }) {
     }
   }
   const aspect = asset.aspect || project.brief.aspect || '9:16';
-  const referenceImages = await readReferenceImages(store, project, asset);
+  let source = asset;
+  if (batch) {
+    if (batch.baseRev !== project.rev) throw Error('项目已更新，请刷新后重试');
+    if (asset.kind !== 'variant' || !asset.parentId) throw Error('只允许生成变种卡');
+    if (!batch.force && asset.imageFile) throw Error('已有图片，已跳过');
+    const ids = [...new Set(arr(asset.refIds))];
+    if (!ids.includes(asset.parentId)) ids.push(asset.parentId);
+    if (ids.length + arr(asset.refFiles).length > 4) throw Error('参考图超过 4 张');
+    source = {...asset,refIds:ids};
+  }
+  const referenceImages = await readReferenceImages(store, project, source);
+  if (batch && referenceImages.length !== source.refIds.length + arr(asset.refFiles).length)
+    throw Error('母版或参考图文件不可用，请检查图片');
   const result = await generateImage(settings, {
     prompt: asset.prompt, kind: asset.kind, aspect, projectName: project.name,
     styleAnchor: project.bible.styleAnchor,
@@ -810,6 +823,7 @@ async function generateAsset(store, { projectId, assetId }) {
   const put = await store.putFile(projectId, assetId, 'image', result.buffer, result.mime);
   const old = asset.imageFile;
   const updated = await store.mutateProject(projectId, (p) => {
+    if (batch && p.rev !== project.rev) throw Error('生成期间项目已修改，未替换图片，请重试');
     const a = p.assets.find((x) => x.id === assetId);
     if (!a) return;
     a.imageFile = put.file;
@@ -930,7 +944,7 @@ async function audioSameAsBefore(store, projectId, oldFile, buffer) {
  * 资产补词：system 由「通用指令 + 分类型规则 + 上下文行」拼成，前两段用户可以在
  * 「提示词设置 → 资产库」里改（0.31）；没有自定义时用 prompts.js 的内置默认。
  */
-async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) {
+async function fillAssetPrompt(store, { projectId, assetId, append, askModel, previewStyle }) {
   const settings = await store.getSettings();
   const project = await store.readProject(projectId);
   if (!project) throw new Error('项目不存在');
@@ -1010,6 +1024,8 @@ async function fillAssetPrompt(store, { projectId, assetId, append, askModel }) 
     }
   }
   if (asset.kind === 'scene') text = anchorSceneCamera(text);
+  text = finishAssetPrompt(text, asset.kind, project.bible.styleAnchor);
+  if (previewStyle) return { text };
   const updated = await store.mutateProject(projectId, (p) => {
     const a = p.assets.find((x) => x.id === assetId);
     if (!a) return;
@@ -1437,6 +1453,12 @@ export function apply(ctx) {
       }
       return { project: r.project, chapters: r.chapters, created: r.created, job: job ? publicJob(job) : null };
     },
+    async previewScriptRequest(args) {
+      const project=await store.readProject(str(args.projectId));
+      if (!project) throw Error('项目不存在');
+      const ep=project.episodes.find(x=>x.id===args.episodeId);
+      return prepareScript(project,ep,await store.getSettings(),args.scriptOptions || {});
+    },
     async autoFill(args) {
       const projectId = str(args && args.projectId);
       const project = await store.readProject(projectId);
@@ -1447,6 +1469,7 @@ export function apply(ctx) {
         (j) => runAutoFill(store, {
           projectId,
           episodeId: str(args && args.episodeId),
+          scriptOptions: args.scriptOptions,
           stages,
           scope: str(args && args.scope) || 'all',
           askModel,
@@ -1458,6 +1481,20 @@ export function apply(ctx) {
      * 单场生成分镜（0.41）：分场剧本每一场场头的「生成分镜」按钮。
      * 只动这一场：一场可出一段或多段，每段可多镜头；这一场原来的段被替换，别的场不受影响。
      */
+    async previewSceneShots(args) {
+      return generateSceneShots(store,{projectId:str(args.projectId),episodeId:str(args.episodeId),sceneId:str(args.sceneId),askModel,preview:true});
+    },
+    async shotTaskDetails(args) {
+      const job=jobs.get(str(args.jobId));
+      if (!job || job.projectId!==args.projectId || !(job.kind==='shots'||job.targetId==='episodeShots')) throw Error('任务记录已清理');
+      return {traces:job.traces || [],report:job.report,error:job.error,status:job.status};
+    },
+    async stopEpisodeShots(args) {
+      const job=jobs.get(str(args.jobId));
+      if (!job || job.projectId!==args.projectId || job.targetId!=='episodeShots') throw Error('任务不存在');
+      if(job.status==='running') job.stopRequested=true;
+      return {ok:true};
+    },
     async sceneShots(args) {
       const projectId = str(args && args.projectId);
       const p = await store.readProject(projectId);
@@ -1470,8 +1507,22 @@ export function apply(ctx) {
       const cap = await defaultModelCapability(ctx);
       if (!cap.ok) throw new Error('生成分镜需要 DSH 默认模型：请先在 DSH 里选择一个文本模型');
       const job = startJob('shots', { projectId, episodeId: ep.id, targetId: sceneId },
-        (j) => generateSceneShots(store, { projectId, episodeId: ep.id, sceneId, askModel, job: j }));
+        (j) => generateSceneShots(store, { projectId, episodeId: ep.id, sceneId, baseRev:p.rev, askModel, job: j }));
       return { job: publicJob(job) };
+    },
+    async episodeShots(args) {
+      const projectId=str(args.projectId), episodeId=str(args.episodeId);
+      const p=await store.readProject(projectId);
+      const ep=p?.episodes.find(e=>e.id===episodeId);
+      if (!ep?.script.scenes.length) throw Error('当前集没有分场剧本');
+      if (args.baseRev!==p.rev) throw Error('项目已更新，请刷新后再生成');
+      const cap=await defaultModelCapability(ctx);
+      if (!cap.ok) throw Error('请先在 DSH 选择文本模型');
+      if ([...jobs.values()].some(j=>j.projectId===projectId && (!j.episodeId || j.episodeId===episodeId)
+        && j.status==='running' && ['shots','autofill','h3','video'].includes(j.kind))) throw Error('当前集有生成任务正在执行');
+      const job=startJob('autofill',{projectId,episodeId,targetId:'episodeShots'},j=>
+        generateEpisodeShots(store,{projectId,episodeId,baseRev:p.rev,replace:args.replace===true,sceneIds:Array.isArray(args.sceneIds)?args.sceneIds:null,askModel,job:j}));
+      return {job:publicJob(job)};
     },
     async h3Info() {
       const cap = await defaultModelCapability(ctx);
@@ -1521,12 +1572,15 @@ export function apply(ctx) {
       return { project: r.project, asset: r.asset, existed: r.existed };
     },
     async assetGenerate(args) {
-      const r = await generateAsset(store, { projectId: str(args && args.projectId), assetId: str(args && args.assetId) });
+      const r = await generateAsset(store, { batch:args.variantBatch ? args : null, projectId: str(args && args.projectId), assetId: str(args && args.assetId) });
       return { project: r.project, asset: r.asset, size: r.size };
     },
     async assetTTS(args) {
       const r = await ttsAsset(store, { projectId: str(args && args.projectId), assetId: str(args && args.assetId), text: str(args && args.text) });
       return { project: r.project, asset: r.asset, same: !!r.same };
+    },
+    async assetStylePreview(args) {
+      return fillAssetPrompt(store, { projectId: str(args.projectId), assetId: str(args.assetId), previewStyle: true, askModel });
     },
     async assetFillPrompt(args) {
       const r = await fillAssetPrompt(store, { projectId: str(args && args.projectId), assetId: str(args && args.assetId), append: !!args.append, askModel });
@@ -1576,6 +1630,7 @@ export function apply(ctx) {
         : '';
       const voiceCount = shot ? (arr(shot.voiceIds).length || (shot.voiceId ? 1 : 0)) : '';
       return optimizePromptText(ctx, {
+        guideInfo: shot ? environment.references(project,shot).info : '',
         guideNumber: shot?.spaceRefId ? arr(shot.refIds).indexOf(shot.spaceRefId) + 1 : 0,
         text: str(args && args.text),
         settings,

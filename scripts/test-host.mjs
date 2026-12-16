@@ -1044,6 +1044,8 @@ if (videoBytes && audioBytes) {
 
 // 13. 未引用文件清理：孤儿删除，被引用的成片保留
 const orphan = await store.putNamedFile(pid, 'orphan-old.mp4', Buffer.from('orphan'));
+// The filesystem may have sub-millisecond timestamps newer than Date.now().
+fs.utimesSync(path.join(tmp,'.short-drama-pipeline','files',pid,orphan.file),1,1);
 const pruned = await store.pruneFiles(pid, { minAgeMs: 0 });
 assert.ok(pruned.removed >= 1, 'orphan removed');
 assert.equal(fs.existsSync(path.join(tmp, '.short-drama-pipeline', 'files', pid, orphan.file)), false);
@@ -1095,9 +1097,9 @@ hostAttachments = {
   saveImage: async (input) => ({ id: 'att_fake', mediaType: input.mediaType, byteLength: input.data.length, width: 1, height: 1 }),
 };
 const filled = await rpc('assetFillPrompt', { projectId: pid, assetId: addA.assetId });
-assert.equal(filled.text, 'FILLED BY DEFAULT MODEL', 'fill uses the default model');
+assert.equal(filled.text, 'FILLED BY DEFAULT MODEL\nProject visual style: ' + (await store.readProject(pid)).bible.styleAnchor, 'fill uses the default model');
 const filledProject = await store.readProject(pid);
-assert.equal(filledProject.assets.find((a) => a.id === addA.assetId).prompt, 'FILLED BY DEFAULT MODEL');
+assert.equal(filledProject.assets.find((a) => a.id === addA.assetId).prompt, filled.text);
 assert.equal(fillCalls.length, 1, 'one model call');
 assert.equal(fillCalls[0].provider, 'deepseek');
 assert.equal(fillCalls[0].model, 'deepseek-chat');
@@ -1106,6 +1108,10 @@ const fillContent = fillCalls[0].messages[0].content;
 assert.equal(fillContent[0].type, 'text');
 assert.ok(fillContent.some((b) => b.type === 'image'), 'image attached because the model declares image input');
 
+assert.match(fillContent[0].text, /Visual style:/);
+const stylePreview = await rpc('assetStylePreview', {projectId:pid, assetId:addA.assetId});
+assert.equal(stylePreview.text, filled.text);
+assert.equal((await store.readProject(pid)).rev, filledProject.rev);
 // 15.4 变体卡补词（0.50）：按主卡的提示词设置（道具 / 角色）+ 母版卡提示词 + 本卡现有提示词拼 system
 {
   const propAdd = await run('sdp_assets', {
@@ -1198,7 +1204,7 @@ assert.match(promptList.text, /已自定义/, 'list marks the edited key');
 // 自定义的角色规则替换掉内置那条，{{name}} 换成资产名，草稿也带上
 fillCalls.length = 0;
 const filledCustom = await rpc('assetFillPrompt', { projectId: pid, assetId: addA.assetId });
-assert.equal(filledCustom.text, 'FILLED BY DEFAULT MODEL');
+assert.equal(filledCustom.text, filled.text);
 const customCall = fillCalls[fillCalls.length - 1];
 const customSystem = customCall.messages[0].content[0].text;
 assert.match(customSystem, /MARKER-CHAR 林小满/, 'custom rule rendered with the asset name');
@@ -1463,7 +1469,7 @@ hostLlm = {
     stream: (options) => (async function* () {
       h3Calls += 1;
       const marker = options.system.includes('H3:SHOTS') ? 'shots' : 'script';
-      const text = marker === 'shots' ? h3Shot : h3Script;
+      const text = marker === 'shots' ? (h3Calls%3===0?h3Shot.replace('妈？','这字……'):h3Shot) : h3Script;
       yield { type: 'text-delta', index: 0, text };
       yield { type: 'finish', reason: { kind: 'stop' } };
     })(),
@@ -1627,6 +1633,23 @@ console.log('h3 novel generation ok');
   assert.equal(cv1.kind, 'variant', 'character variants are variant cards');
   assert.equal(cv1.parentId, charId);
   assert.equal(cv1.aspect, '2:3', 'character variant inherits the character aspect');
+  const master = await store.putFile(apid,propId,'image',Buffer.from('test'),'image/png');
+  const prepared = await store.mutateProject(apid,p=>{p.assets.find(a=>a.id===propId).imageFile=master.file;});
+  const originalFetch=globalThis.fetch;
+  let refCount=0;
+  try {
+    globalThis.fetch=async(url,opts)=>{
+      assert.match(String(url),/images\/edits/);
+      refCount=opts.body.getAll('image[]').length;
+      return Response.json({data:[{b64_json:Buffer.from('mock').toString('base64')}]});
+    };
+    const req={projectId:apid,assetId:p1.assetId,variantBatch:true,baseRev:prepared.rev};
+    const generated=await rpc('assetGenerate',req);
+    assert.equal(refCount,1);
+    assert.ok(generated.asset.imageFile);
+    await assert.rejects(rpc('assetGenerate',{...req,baseRev:generated.project.rev}),/已有图片/);
+    await assert.rejects(rpc('assetGenerate',{...req,baseRev:generated.project.rev,assetId:c1.assetId}),/参考图文件不可用/);
+  } finally {globalThis.fetch=originalFetch;}
   const vcodes = assetCodeMap(ap2.assets);
   assert.equal(vcodes[a1.assetId], '角1', 'scene variants numbered 角N');
   assert.equal(vcodes[a2.assetId], '角2');
@@ -1716,7 +1739,7 @@ console.log('h3 novel generation ok');
   });
   const sceneShotsJson = JSON.stringify({
     shots: [
-      { title: '手机光', duration: 11, videoPrompt: '[Shot 1] Close-up of the phone lighting his face. <d>[Chinese] 怎么又回来了？</d> [Shot 2] At 00:05.000, 镜头切到半掩的房门。' },
+      { title: '手机光', duration: 11, videoPrompt: '[Shot 1] Close-up of the phone lighting his face. [Shot 2] At 00:05.000, 镜头切到半掩的房门。' },
     ],
   });
   let sceneShotsSystem = '';
@@ -1731,6 +1754,10 @@ console.log('h3 novel generation ok');
       })(),
     }),
   };
+  await store.mutateProject(spid,p=>{
+    p.assets.push({id:'as_room',name:'手选布景',kind:'scene',prompt:'room',imageFile:'room.png'});
+    p.episodes[0].script.scenes[0].sceneAssetId='as_room';
+  });
   const startedScene = await rpc('sceneShots', { projectId: spid, episodeId: spEp.id, sceneId: 'sc_a' });
   assert.ok(startedScene.job && startedScene.job.id, 'sceneShots returns a job');
   let sceneJob = null;
@@ -1756,7 +1783,69 @@ console.log('h3 novel generation ok');
   assert.match(aShots[0].videoPrompt, /\[Shot 2\].*镜头切到/);
   assert.equal(aShots[0].duration,11);
   assert.match(sceneShotsSystem, /第 1\/2 场/, 'the shots template sees this scene index and count');
-  console.log('scene shots ok');
+  assert.equal(spAfterEp.script.scenes[0].sceneAssetId,'as_room');
+  assert.deepEqual(aShots[0].refIds,['as_room']);
+  await store.mutateProject(spid,p=>{
+    const e=p.episodes[0];
+    e.script.scenes.splice(1,0,{id:'sc_mid',heading:'补戏',body:'李阳躺在床上刷手机，拇指划过屏幕，界面上的数字从 03 跳到 02。'});
+    e.shots[1].videoFile='existing.mp4';
+  });
+  const inserted=await rpc('sceneShots',{projectId:spid,episodeId:spEp.id,sceneId:'sc_mid'});
+  let state;
+  for(let i=0;i<100;i++){
+    state=(await rpc('jobGet',{jobId:inserted.job.id})).job;
+    if(state.status!=='running') break;
+    await new Promise(r=>setTimeout(r,20));
+  }
+  assert.equal(state.status,'done',state.error);
+  const afterInsert=(await store.readProject(spid)).episodes[0];
+  assert.deepEqual(afterInsert.shots.map(s=>s.sceneId),['sc_a','sc_mid','sc_b']);
+  assert.equal(afterInsert.shots[0].id,aShots[0].id);
+  assert.equal(afterInsert.shots[2].id,'sh_keep_b');
+  assert.equal(afterInsert.shots[2].videoFile,'existing.mp4');
+  const beforePreview=(await store.readProject(spid)).rev;
+  const previewArgs={projectId:spid,episodeId:spEp.id,scriptOptions:{source:'custom',custom:'第一幕 雨夜\n有人敲门。\n第二幕 清晨\n天亮。',mode:'ai',template:'TEST {{chapterText}}'}};
+  const preview=await rpc('previewScriptRequest',previewArgs);
+  assert.ok(preview.request.system.includes('TEST 第一幕 雨夜'));
+  previewArgs.scriptOptions.mode='copy';
+  assert.equal((await rpc('previewScriptRequest',previewArgs)).rows.length,2);
+  assert.equal((await store.readProject(spid)).rev,beforePreview);
+  console.log('scene shots + insert + script preview ok');
+  const waitBatch=async replace=>{
+    const baseRev=(await store.readProject(spid)).rev;
+    const r=await rpc('episodeShots',{projectId:spid,episodeId:spEp.id,baseRev,replace});
+    for(let i=0;i<200;i++) {
+      const j=(await rpc('jobGet',{jobId:r.job.id})).job;
+      if(j.status!=='running') return j;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('batch timeout');
+  };
+  await store.mutateProject(spid,p=>{p.episodes[0].shots.splice(1,1);});
+  const missing=await waitBatch(false);
+  assert.equal(missing.status,'done',missing.error);
+  assert.equal(missing.result.scenes,1);
+  const merged=missing.result.project.episodes[0].shots;
+  assert.deepEqual(merged.map(s=>s.sceneId),['sc_a','sc_mid','sc_b']);
+  assert.equal(merged[2].videoFile,'existing.mp4');
+  const all=await waitBatch(true);
+  assert.equal(all.status,'done',all.error);
+  assert.equal(all.result.scenes,3);
+  assert.deepEqual(all.result.project.episodes[0].shots.map(s=>s.sceneId),['sc_a','sc_mid','sc_b']);
+  const empty=await store.mutateProject(spid,p=>{p.episodes[0].script.scenes[1].body='';});
+  const partial=await waitBatch(true);
+  assert.equal(partial.report.saved,2);
+  assert.equal(partial.report.failed[0].id,'sc_mid');
+  assert.equal((await store.readProject(spid)).rev,empty.rev+2);
+  assert.equal(partial.result.project.episodes[0].shots[1].id,empty.episodes[0].shots[1].id);
+  const detail=await rpc('shotTaskDetails',{projectId:spid,jobId:partial.id});
+  assert.equal(detail.traces.length,3);
+  assert.ok(detail.traces[0].calls[0].raw);
+  assert.ok(!partial.traces);
+  const scenePreview=await rpc('previewSceneShots',{projectId:spid,episodeId:spEp.id,sceneId:'sc_a'});
+  assert.ok(scenePreview.prompt.includes('第1场'));
+  assert.equal((await store.readProject(spid)).rev,empty.rev+2);
+  console.log('episode shots ok');
 
   hostLlm = null;
   const sceneNoModel = mockRes();

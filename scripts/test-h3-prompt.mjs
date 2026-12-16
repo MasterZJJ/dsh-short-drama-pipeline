@@ -88,3 +88,62 @@ assert.equal(saved.brief.h3Genre,'storyAd');
 assert.equal(saved.episodes[0].shots[0].voiceSpeakers.v2,'S2');
 assert.equal(saved.episodes[0].shots[0].promptPlan.handoffs[0].exit,'end');
 console.log('H3 PREVIEW / PAYLOAD / AUDIO / LOCAL EDIT OK');
+
+import {layoutPrompt} from '../store.js';
+import {environment} from '../environment.js';
+{
+  const world={...project,brief:{},assets:[...project.assets,
+    {id:'place',kind:'scene',name:'云海'},
+    {id:'wide',parentId:'place',kind:'variant',desc:'树干与云层',imageFile:'wide.png'},
+    {id:'map',parentId:'place',kind:'variant',imageFile:'map.png'},
+    {id:'actor',parentId:'a',kind:'variant',imageFile:'actor.png'},
+    {id:'cup',kind:'prop',imageFile:'cup.png'},
+    {id:'cupSide',kind:'variant',parentId:'cup',imageFile:'side.png'},
+    {id:'other',kind:'scene',name:'卧室',imageFile:'other.png'}]};
+  const old='Use <Picture 4> as the scene layout reference only. Preserve the same room geometry, door and window positions, furniture placement, light direction and movement paths. Keep the scripted camera angle, not the reference viewpoint.';
+  const source=text.replace('summary:',old+'\nsummary:').replace('Daylight.','Golden fire shines from above.')
+    .replace('At 00:04.000,','At 00:04.000, medium close-up,');
+  const testShot={...shot,refIds:['actor','cupSide','wide','map'],spaceRefId:'map',videoPrompt:source};
+  const go=patch=>prepareVideo(store,settings,world,{...testShot,...patch},async()=>({duration:4,hasAudio:true}));
+  const savedBefore=JSON.stringify(testShot);
+  const {preview,request}=await go({});
+  assert.equal(preview.prompt,request.prompt);
+  assert.equal(JSON.stringify(testShot),savedBefore);
+  assert.ok(preview.warnings.some(t=>t.includes('镜头 2')));
+  assert.match(preview.prompt,/<Picture 1>: character identity/);
+  assert.match(preview.prompt,/<Picture 2>: prop shape/);
+  assert.match(preview.prompt,/Match the setting and light of <Picture 3>.*tree trunk and layered clouds.*Golden fire/);
+  assert.match(preview.prompt,/Picture 4> as the scene layout reference only.*cloud layers/);
+  assert.doesNotMatch(preview.prompt,/room geometry|furniture/);
+  assert.equal(preview.prompt.match(/scene layout reference only/g).length,1);
+  assert.deepEqual(preview.cuts,p.cuts);
+  assert.deepEqual(preview.events,p.events);
+  assert.deepEqual(preview.voices,p.voices);
+  assert.deepEqual(request.referenceImages.map(x=>Buffer.from(x.split(',')[1],'base64').toString()),['actor.png','side.png','wide.png','map.png']);
+  assert.equal(normalizeProject({...world,episodes:[{id:'ep',shots:[testShot]}]}).episodes[0].shots[0].videoPrompt,source);
+  assert.equal(layoutPrompt(source,0),text.replace('Daylight.','Golden fire shines from above.').replace('At 00:04.000,','At 00:04.000, medium close-up,'));
+  assert.match(layoutPrompt(source,3,'卧室'),/Picture 3> as the scene layout reference only.*room geometry/);
+  assert.match(layoutPrompt(source,2,'悬崖'),/terrain, landmarks/);
+  const custom='Use <Picture 1> as the scene layout reference only. Keep this custom line.';
+  assert.equal(layoutPrompt(custom,0),custom);
+  const swapped=(await go({refIds:['wide','actor','cupSide'],spaceRefId:''})).preview.prompt;
+  assert.match(swapped,/Match the setting and light of <Picture 1>/);
+  assert.doesNotMatch(swapped,/scene layout reference only/);
+  assert.doesNotMatch((await go({refIds:[...testShot.refIds,'other']})).preview.prompt,/Match the setting and light of/);
+  for(const change of ['flashback','fade to black','white light swallows the frame','纯黑','画面切黑','白光吞没画面']){
+    const result=await go({videoPrompt:source.replace('medium close-up,','medium close-up, '+change+',')});
+    assert.doesNotMatch(result.preview.prompt,/Match the setting and light of/);
+    assert.ok(!result.preview.warnings.some(w=>w.includes('镜头 2')));
+  }
+  const macro=(await go({videoPrompt:source.replace('medium close-up','extreme close-up')})).preview.prompt;
+  assert.match(macro,/colored reflections/);
+  assert.doesNotMatch(macro,/defocused/);
+  const nearLimit=await go({videoPrompt:'[Shot 1] Close-up. '+ 'x'.repeat(11200),voiceIds:[]});
+  assert.ok(nearLimit.preview.prompt.length<=12000);
+  assert.match(nearLimit.preview.warnings.join(''),/长度上限/);
+  const protectedLine='Close-up with a red glow against blurred clouds.';
+  const protectedText=text.replace(before,protectedLine);
+  assert.equal(localEdit(protectedText,'','').merge(patch('Close-up of her face.')),protectedText);
+  assert.equal(environment.review('[Shot 1] Extreme close-up with reflected light.',environment.references(world,testShot)).length,0);
+  console.log('SCENE REFERENCES / NEAR SHOTS / TRANSITIONS / LIMIT OK');
+}

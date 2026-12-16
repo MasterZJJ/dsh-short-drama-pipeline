@@ -378,10 +378,10 @@ window.__ModuleLoader__.load({
       scriptHeadingPh: '夜 / 内 · 出租屋玄关',
       scriptBodyPh: '写连续可见的行动与准确归属的声音。不要用事件摘要代替经过。',
       scriptEstimate: '按内容定时长 · 每段最多 11 秒',
-      scriptEmpty: '还没有分场。点右上角「生成分场剧本」按剧本拆场；也可以从本章原文开始，按空行拆成多场。',
+      scriptEmpty: '可手动新增分场剧本，或点击「生成分场剧本」按剧本拆场。',
       scriptEmptyTitle: '还没有分场',
       scriptScene: '场',
-      scriptHint: '分场只写戏，不写镜号与秒数；镜号留给下一阶段。右上角「生成分场剧本」按剧本重排这一集：正文照抄剧本、不调模型；剧本没写这一集时才按「提示词设置 → 分场剧本」用原文写。',
+      scriptHint: '「生成分场剧本」默认使用 AI，可切换为按原有结构拆分。手动新增一场不会改写其他场次。',
       scriptGen: '生成分场剧本',
       scriptGenerating: '生成中…',
       scriptGenTitle: '生成分场剧本',
@@ -1028,7 +1028,7 @@ window.__ModuleLoader__.load({
       scriptScene: 'Scene',
       scriptEmpty: 'No scenes yet. Use “Generate scene script” to rebuild them from the screenplay, or split the chapter text by blank lines.',
       scriptEmptyTitle: 'No scenes yet',
-      scriptHint: 'Scenes carry drama only; shot numbers come later. “Generate scene script” rebuilds this episode from the screenplay (copied verbatim, no model call); only when the screenplay has no scenes for this episode does the Scene script prompt write them from the source.',
+      scriptHint: 'Generate scenes with AI or extract existing headings locally. Adding one scene keeps all others intact.',
       scriptGen: 'Generate scene script',
       scriptGenerating: 'Generating…',
       scriptGenTitle: 'Generate scene script',
@@ -2617,6 +2617,7 @@ const CSS_DSH = `
 .sdp-listrow .sdp-input{height:30px; border-color:transparent; background:transparent;}
 .sdp-listrow .sdp-input:focus{border-color:var(--dsw-alias-state-business-primary, #4176e6); background:var(--dsw-alias-bg-layer-1, #fff);}
 .sdp-scene-head .sdp-input{height:32px;}
+@media(max-width:850px){.sdp-scene-head{grid-template-columns:auto minmax(0,1fr)}.sdp-scene-head>div:last-child{grid-column:1/-1;flex-wrap:wrap}}
 .sdp-newrow .sdp-input{height:32px;}
 
 /* ---------- 进度 / 表格 / 勾选：DSH 的单色强调 ---------- */
@@ -2858,7 +2859,7 @@ const CSS_DSH = `
 .sdp-spgen-editor{display:flex; flex-direction:column; gap:8px; flex:1 1 auto; min-height:0;}
 .sdp-spgen-editorlabel{flex:none; font-size:12.5px; line-height:18px; font-weight:500; color:var(--dsw-alias-label-primary, #0f1115);}
 .sdp-spgen-editor .sdp-textarea{flex:1 1 0; min-height:120px; resize:none; font-size:12.5px; line-height:1.7;}
-.sdp-spgen-foot{flex:none; display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:2px;}
+.sdp-spgen-foot{flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:auto; padding-top:2px;}
 .sdp-spgen-model{
   flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font-size:11px; line-height:16px; color:var(--dsw-alias-label-tertiary, #8b909a);
@@ -2874,6 +2875,7 @@ const CSS_DSH = `
   color:var(--dsw-alias-label-primary, #0f1115); font-weight:500; box-shadow:0 1px 2px #0000000d;
 }
 .sdp-spgen-pane{display:flex; flex-direction:column; gap:8px; flex:1 1 auto; min-height:0;}
+.sdp-spgen-pane .sdp-spgen-preview{min-height:110px;}
 .sdp-spgen-pane .sdp-textarea{min-height:120px;}
 .sdp-spgen-source{
   flex:none; display:flex; flex-direction:column; gap:6px; padding:12px 14px;
@@ -3084,7 +3086,10 @@ const CSS_DSH = `
       const raw = await res.text();
       try { body = JSON.parse(raw); } catch { /* 非 JSON */ }
       if (!body) throw new Error(T('offlineHint'));
-      if (!res.ok || body.error) {
+      // A failed job is a successful details response. Its error explains the
+      // failure, and its traces still contain the model drafts.
+      const taskDetails=method==='shotTaskDetails' && Array.isArray(body.traces);
+      if (!res.ok || (body.error && !taskDetails)) {
         const msg = String(body.error || ('HTTP ' + res.status));
         throw new Error(/未知操作/.test(msg) ? (msg + '（宿主仍是旧代码：重启 Harness 后 v0.4 功能生效）') : msg);
       }
@@ -3164,25 +3169,97 @@ const CSS_DSH = `
     }
     /** 保存参考图时同时维护旧字段，保证旧工具/交付稿仍能读。 */
     // 辅助图只是同一空间的另一视角，不创建新的 Subject。只替换插件生成的整行。
-    function layoutPrompt(text, picture) {
-      const line = n => 'Use <Picture ' + n + '> as the scene layout reference only. Preserve the same room geometry, door and window positions, furniture placement, light direction and movement paths. Keep the scripted camera angle, not the reference viewpoint.';
-      const clean = str(text).replace(/^Use <Picture (\d+)> as the scene layout reference only\.[^\r\n]*(?:\r?\n|$)/gm,
-        (match,n) => match.trimEnd() === line(n) ? '' : match);
-      if (!clean.trim() || picture < 1) return clean.trimEnd();
-      const block = /^subject_definitions\s*:[ \t]*\r?\n/im.exec(clean);
-      if (!block) return line(picture) + '\n' + clean;
-      const start = block.index + block[0].length;
-      const rest = clean.slice(start);
-      const next = rest.search(/^[ \t]*(?:summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:/im);
-      const pos = next < 0 ? clean.length : start + next;
-      const before = clean.slice(0,pos).trimEnd();
-      return before + '\n' + line(picture) + clean.slice(before.length);
+    // BEGIN environmentRules (generated by scripts/sync-fidelity.mjs)
+    function environmentRules() {
+      const layouts={
+        generic:'spatial relationships, landmark scale, light direction and movement paths',
+        interior:'room geometry, openings, furniture positions, light direction and movement paths',
+        exterior:'terrain, landmarks, horizon, depth, light direction and movement paths',
+        sky:'relative scale of landmarks, cloud layers, depth, light direction and movement paths',
+      };
+      const legacy='room geometry, door and window positions, furniture placement, light direction and movement paths';
+      const line=(n,features)=>'Use <Picture '+n+'> as the scene layout reference only. Preserve the same '+features+'. Keep the scripted camera angle, not the reference viewpoint.';
+      function classify(info) {
+        if(/云海|云层|天幕|天际|云端|cloud sea|sea of clouds|cloudscape/i.test(info)) return 'sky';
+        if(/户外|室外|外景|山崖|悬崖|街道|村落|森林|荒野|开放空间|outdoor|exterior|cliff|forest|street/i.test(info)) return 'exterior';
+        if(/室内|内景|卧室|客厅|厨房|房间|办公室|走廊|家具|indoor|interior|bedroom|kitchen|living room/i.test(info)) return 'interior';
+        return 'generic';
+      }
+      function layoutPrompt(text,picture,info='',keepExisting=false) {
+        let existing='';
+        const clean=String(text||'').replace(/^Use <Picture (\d+)> as the scene layout reference only\.[^\r\n]*(?:\r?\n|$)/gm,(match,n)=>{
+          const features=[legacy,...Object.values(layouts)].find(x=>line(n,x)===match.trimEnd());
+          if(!features) return match;
+          if(keepExisting && Number(n)===picture) existing=features;
+          return '';
+        });
+        if(!clean.trim() || picture<1) return clean.trimEnd();
+        const guide=line(picture,existing || layouts[classify(info)]);
+        const block=/^subject_definitions\s*:[ \t]*\r?\n/im.exec(clean);
+        if(!block) return guide+'\n'+clean;
+        const start=block.index+block[0].length;
+        const next=clean.slice(start).search(/^[ \t]*(?:summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:/im);
+        const before=clean.slice(0,next<0?clean.length:start+next).trimEnd();
+        return before+'\n'+guide+clean.slice(before.length);
+      }
+      function sceneInfo(asset,parent) {
+        return [parent?.name,asset?.name,asset?.desc,parent?.desc].filter(Boolean).join(' ');
+      }
+      function references(project,shot,ids=shot.refIds||[]) {
+        const assets=new Map((project.assets||[]).map(a=>[a.id,a]));
+        const groups={character:[],prop:[],scene:[],guide:[],info:'',places:new Set()};
+        ids.forEach((id,i)=>{
+          const a=assets.get(id);
+          if(!a) return;
+          const base=assets.get(a.parentId)||a;
+          const role=id===shot.spaceRefId?'guide':base.kind;
+          if(!['scene','character','prop','guide'].includes(role)) return;
+          if(role==='prop' && ['product','storyAd'].includes(project.brief?.h3Genre) &&
+            ['mechanism','state','closing'].includes(a.h3Role)) return;
+          groups[role].push('<Picture '+(i+1)+'>');
+          if(role==='scene' || role==='guide') {
+            groups.info+=' '+sceneInfo(a,base);
+            groups.places.add(base.id);
+          }
+        });
+        return groups;
+      }
+
+      const transition=/闪回|转场|换景|白光.{0,12}(?:吞没|淹没|充满|覆盖)|切黑|黑场|纯白|纯黑|白场|白闪|淡出|flash[ -]?back|white[ -]?out|blackout|(?:cut|fade|dissolve)\w* (?:to|into) (?:a |the )?(?:white|black|another|different|new location)|(?:white|black) (?:frame|screen)|flash of white|fade\w* to (?:darkness|white|black)|(?:frame|screen).{0,18}(?:black|white)|white (?:light|glare).{0,50}(?:fill|swallow|flood)|studio backdrop|plain (?:gray|grey|white) background|纯色背景|摄影棚/i;
+      const light=/光|倒影|反射|映出|阴影|散景|\b(?:sun|moon|fire|back|day|sky|rim|candle)?light(?:s|ing)?\b|backlit|rim[- ]lit|glow|illuminat|reflec|highlight|shadow|bokeh|silhouette|sunlit|gleam|glint/i;
+      const place=/背景|身后|场景|云海|树干|天幕|窗外|街道|山崖|室内|\b(?:environment|background|backdrop|clouds?|trunk|sky|horizon|landscape|terrain|wall|doorway|street|room|window|same (?:setting|space|location))\b/i;
+      const detail=/大特写|微距|极近|extreme close[- ]?up|\bECU\b|\bmacro\b|insert shot/i;
+      const close=/近景|特写|半身|close[- ]?up|close shot|\b(?:MCU|CU)\b|bust shot|tight (?:shot|framing)|portrait/i;
+      function inspect(text) {
+        const visual=text.replace(/<d>[\s\S]*?<\/d>/gi,'').replace(/"[^"\n]*"/g,'');
+        const tight=detail.test(visual);
+        const near=tight||close.test(visual);
+        return {tight,near,change:transition.test(visual),lit:light.test(visual),located:place.test(visual)};
+      }
+      function review(text,refs,en=false) {
+        if(!refs.scene.length || (!refs.character.length && !refs.prop.length)) return [];
+        const action=String(text||'').split(/^\s*(?:detailed_description|integrated_multimodal_description)\s*:/im).pop()
+          .split(/^\s*(?:overall_soundscape|non_diegetic_music)\s*:/im)[0];
+        const warnings=[];
+        for(const m of action.matchAll(/\[Shot\s+(\d+)\]([\s\S]*?)(?=\[Shot\s+\d+\]|$)/gi)){
+          const c=inspect(m[2]);
+          if(c.change || !c.near || (c.tight?c.lit:c.lit&&c.located)) continue;
+          const missing=c.tight||c.located?'环境光或反射':c.lit?'场景背景':'场景背景和环境光';
+          warnings.push(en?'Shot '+m[1]+': Check background and reflected light in this close-up.':
+            '镜头 '+m[1]+' · 近景未识别到'+missing+'，请核对是否会带入素材底色');
+        }
+        return warnings;
+      }
+      return {layoutPrompt,references,sceneInfo,inspect,review,classify};
     }
+    const environment=environmentRules();
+    const {layoutPrompt}=environment;
+    // END environmentRules
 
     function setShotRefs(shot, project, ids) {
       shot.refIds = uniq(ids).slice(0, MAX_SHOT_REFS);
       if (shot.spaceRefId || str(shot.videoPrompt).includes('as the scene layout reference only.')) {
-        shot.videoPrompt = layoutPrompt(shot.videoPrompt, shot.spaceRefId ? shot.refIds.indexOf(shot.spaceRefId)+1 : 0);
+        shot.videoPrompt = layoutPrompt(shot.videoPrompt, shot.spaceRefId ? shot.refIds.indexOf(shot.spaceRefId)+1 : 0,environment.references(project,shot).info);
       }
       shot.storyboardIds = shot.refIds.filter((id) => {
         const a = project.assets.find((x) => x.id === id);
@@ -4359,9 +4436,17 @@ const CSS_DSH = `
     async function refreshJobs(showToast) {
       if (!S.project) return;
       let list;
+      const projectId=S.project.id;
       try {
-        const r = await api('jobsList', { projectId: S.project.id });
+        const r = await api('jobsList', {projectId});
+        if (S.project?.id!==projectId) return;
         list = arr(r.jobs);
+        const running=list.find(j=>j.targetId==='episodeShots' && j.status==='running' && j.savedRev>S.rev);
+        if (running && !S.dirty && !S.saving && !S.conflict) {
+          const fresh=await api('projectGet',{id:projectId});
+          if (S.project?.id!==projectId) return;
+          if (!S.dirty && !S.saving && !S.conflict && fresh.rev>S.rev) replaceProject(fresh.project);
+        }
       } catch { return; }
       if (seenJobs === null) seenJobs = new Set(list.filter((j) => j.status !== 'running').map((j) => j.id));
       const newlyFinished = list.filter((j) => j.status !== 'running' && !seenJobs.has(j.id));
@@ -4375,10 +4460,13 @@ const CSS_DSH = `
           if (job && job.result && job.result.project) {
             // 有未保存修改时不要用任务结果整份覆盖本地：交给冲突条处理，
             // 否则用户刚输入的内容会被静默吃掉。
+            if (job.result.project.id!==S.project?.id || job.result.project.rev<S.rev) continue;
             if (!S.dirty && !S.saving && !S.conflict) replaceProject(job.result.project);
             else toast(T('conflictTitle'));
           }
-          if (showToast !== false) {
+          if (job?.targetId==='episodeShots' && S.project?.id===job.projectId) {
+            toast(job.status==='failed' ? '❌ '+job.error : uiText('已生成分镜 · ','Shots ready · ')+job.result.scenes+uiText(' 场 / ',' scenes / ')+job.result.shots+uiText(' 段 · 失败 ',' segments · Failed ')+(job.report?.failed.length||0));
+          } else if (showToast !== false || job?.kind==='shots') {
             const okMsg = job && job.kind === 'h3'
               ? TF('h3Done', { episodes: num(job.result && job.result.episodes, 0), shots: num(job.result && job.result.shots, 0) })
               : job && job.kind === 'autofill'
@@ -4920,7 +5008,7 @@ const CSS_DSH = `
           : kind === 'novel' ? TF('genSourceNovelMeta', { n: chapters.length, chars: chapterChars })
             : kind === 'scenes' ? TF('genSourceSceneMeta', { n: scenes })
               : '';
-      return h('div', { className: 'sdp-spgen-pane' },
+      return h('div', { className: 'sdp-spgen-pane',style:{overflowY:'auto'} },
         h('div', { className: 'sdp-spgen-source' },
           h('div', { className: 'sdp-spgen-source-row' },
             h('span', { className: 'sdp-spgen-source-label' }, T('genSourceNow')),
@@ -5797,12 +5885,131 @@ const CSS_DSH = `
     }
 
     /** 批量生成进度条（资产库与角度弹窗共用）。 */
+    const variantTypes = ['character','scene','prop'];
+    const uiText = (zh,en) => hostLang() === 'en' ? en : zh;
+    function variantPlan(project, kinds, force, retry) {
+      const byId = new Map(project.assets.map(a=>[a.id,a]));
+      const rows = project.assets.filter(a=>isVariantAsset(a) && kinds.includes(byId.get(a.parentId)?.kind)
+        && (!retry || retry.includes(a.id)));
+      const todo = new Map(rows.filter(a=>force || !a.imageFile).map(a=>[a.id,a]));
+      const ordered = [], blocked = [], seen = new Map(), active = new Set();
+      function visit(a) {
+        if (seen.has(a.id)) return seen.get(a.id);
+        if (active.has(a.id)) return uiText('参考图循环依赖','Circular reference');
+        active.add(a.id);
+        const parent = byId.get(a.parentId);
+        const deps = [...new Set([a.parentId,...arr(a.refIds)])];
+        let reason = !str(a.prompt).trim() ? uiText('缺少提示词','Missing prompt')
+          : !parent?.imageFile ? uiText('缺少主卡图片 · ','Missing master · ') + parent?.name
+          : deps.length + arr(a.refFiles).length > 4 ? uiText('参考图超过 4 张','Over four references') : '';
+        for (const id of deps) {
+          if (reason) break;
+          const ref = byId.get(id);
+          if (todo.has(id)) {
+            const error = visit(ref);
+            if (error) reason = (ref.name || id) + ' · ' + error;
+          } else if (!ref?.imageFile) reason = uiText('缺少参考图 · ','Missing reference · ') + (ref?.name || id);
+        }
+        active.delete(a.id);
+        seen.set(a.id,reason);
+        const row = {id:a.id,name:a.name || a.id,deps,reason,source:JSON.stringify([a.parentId,a.refIds,a.refFiles,a.prompt,a.imageFile])};
+        (reason ? blocked : ordered).push(row);
+        return reason;
+      }
+      for (const a of todo.values()) visit(a);
+      return {ordered,blocked,existing:rows.filter(a=>a.imageFile).length, count:rows.length};
+    }
+    function closeExtra() { S.modal = ''; emit(); }
+    async function runVariants(project,plan,force) {
+      if (S.batch.running || styleRun || S.project !== project || !plan.ordered.length) return;
+      const job = S.batch = {running:true,variants:true,initialBlocked:plan.blocked.length,done:0,total:plan.ordered.length,failed:0,skipped:plan.blocked.length,current:'',stop:false};
+      const failed = [], skipped = plan.blocked.slice(), unavailable = new Set();
+      S.variantReport = null;
+      closeExtra();
+      const same = () => S.project?.id === project.id;
+      try {
+        await flush();
+        const settings = (await api('settingsGet')).settings;
+        if (!settings?.image?.baseUrl || !settings.image.model) throw Error(T('settingsRequired'));
+        for (const item of plan.ordered) {
+          if (!same() || job.stop || S.conflict) break;
+          job.current = item.name;
+          const a = S.project.assets.find(x=>x.id===item.id);
+          const missing = item.deps.find(id=>unavailable.has(id) || !S.project.assets.find(x=>x.id===id)?.imageFile);
+          const changed = !a || item.source!==JSON.stringify([a.parentId,a.refIds,a.refFiles,a.prompt,a.imageFile]);
+          if (changed || missing || S.busy[item.id] || (!force && a.imageFile)) {
+            if (changed || missing || S.busy[item.id]) unavailable.add(item.id);
+            skipped.push({...item,reason:missing ? uiText('前置参考图未完成','Dependency failed') : uiText('卡片已更改或正在处理','Changed or busy')});
+            job.skipped++; emit(); continue;
+          }
+          setBusy(item.id,'gen');
+          try {
+            await flush();
+            if (!same() || job.stop) break;
+            const seq = editSeq;
+            const r = await api('assetGenerate',{projectId:project.id,assetId:item.id,variantBatch:true,force,baseRev:S.rev});
+            if (same() && seq===editSeq && !S.dirty && !S.saving && !S.conflict && S.rev+1===r.project.rev) replaceProject(r.project);
+            else if (same()) {
+              // Preserve edits made during generation. Merge only the generated file fields.
+              if (S.saving || S.conflict || S.rev + 1 !== r.project.rev) throw Error(T('conflictTitle'));
+              const local = S.project.assets.find(x=>x.id===item.id);
+              if (local) for (const k of ['imageFile','imageMime','imageAt','status','imageUrl']) local[k]=r.asset[k];
+              S.rev=r.project.rev;
+            }
+            job.done++;
+          } catch(e) {
+            failed.push({...item,reason:String(e.message || e)});
+            unavailable.add(item.id); job.failed++;
+            if (S.conflict || String(e.message).includes(T('conflictTitle'))) break;
+          } finally { setBusy(item.id,null); }
+        }
+      } catch(e) { job.error=String(e.message || e); }
+      finally {
+        job.running=false;
+        S.variantReport={projectId:project.id,force,failed,skipped,done:job.done,error:job.error,
+          left:job.total-job.done-job.failed-(job.skipped-plan.blocked.length)};
+        if (same() && !S.modal) S.modal='variantReport';
+        emit();
+      }
+    }
+    function VariantBatchModal({project,report}) {
+      const [kinds,setKinds]=useState(variantTypes);
+      const [force,setForce]=useState(false);
+      const t=uiText;
+      const plan=variantPlan(project,kinds,force);
+      const rows=report ? [...report.failed,...report.skipped] : plan.blocked;
+      const retry=report && variantPlan(project,variantTypes,report.force,report.failed.map(a=>a.id));
+      const counts=variantTypes.map(k=>variantPlan(project,[k],true).count);
+      return h(Modal,{title:report?t('变种卡生成结果','Variant results'):t('一键生成所有变种卡','Generate all variants'),onClose:closeExtra},
+        h('div',{className:'sdp-field'},project.name),
+        report ? h('div',{className:'sdp-field'},
+          t('成功 ','Created ')+report.done+t(' · 失败 ',' · Failed ')+report.failed.length+t(' · 跳过 ',' · Skipped ')+report.skipped.length+t(' · 未执行 ',' · Remaining ')+report.left,
+          report.error && h('div',{className:'sdp-warnbox'},report.error))
+        : h('div',null,
+          h('div',{className:'sdp-toolbar'},variantTypes.map((k,i)=>h('label',{key:k},
+            h('input',{type:'checkbox',checked:kinds.includes(k),onChange:e=>setKinds(e.target.checked?[...kinds,k]:kinds.filter(x=>x!==k))}),
+            [t('角色','Characters'),t('场景','Scenes'),t('道具','Props')][i]+' · '+counts[i]))),
+          h(Field,{label:t('生成方式','Mode')},h(Select,{value:force?'all':'missing',onChange:v=>setForce(v==='all'),options:[
+            {value:'missing',label:t('仅生成缺图的变种卡','Missing images only')},{value:'all',label:t('重新生成全部选中变种卡','Regenerate all selected variants')}]})),
+          h('div',{className:force?'sdp-warnbox':'sdp-hint'},t('已有图片 ','Existing ')+plan.existing+t(' · 可生成 ',' · Ready ')+plan.ordered.length+t(' · 受阻 ',' · Blocked ')+plan.blocked.length),
+          plan.blocked.length>0 && h('div',{className:'sdp-hint'},
+            t('缺少主卡图片 ','Missing master ')+plan.blocked.filter(x=>x.reason.startsWith(t('缺少主卡图片','Missing master'))).length
+            +t(' · 缺少提示词 ',' · Missing prompt ')+plan.blocked.filter(x=>x.reason===t('缺少提示词','Missing prompt')).length),
+          h('p',null,force?t('将替换选中范围内成功生成的旧图，使用生图接口可能计费。','Successful results replace old images. Charges may apply.'):t('保留已有图片，按参考图顺序生成。生图接口可能计费。','Keep existing images. Generate in dependency order. Charges may apply.'))),
+        rows.map(x=>h('div',{key:x.id,className:'sdp-hint'},(report && report.failed.includes(x)?t('失败 · ','Failed · '):t('跳过 · ','Skip · '))+x.name+' — '+x.reason)),
+        h('div',{className:'sdp-toolbar',style:{marginTop:'16px'}},
+          h(Btn,{onClick:closeExtra},report?t('关闭','Close'):t('取消','Cancel')),
+          report ? report.failed.length>0 && h(Btn,{variant:'primary',disabled:!!styleRun || !retry.ordered.length,onClick:()=>runVariants(project,retry,report.force)},t('重试失败项 · ','Retry failed · ')+retry.ordered.length)
+          : h(Btn,{variant:'primary',disabled:!plan.ordered.length,onClick:()=>runVariants(project,plan,force)},(force?t('确认重新生成 · ','Confirm regeneration · '):t('开始生成 · ','Generate · '))+plan.ordered.length)));
+    }
     function BatchBar() {
       if (!S.batch.running) return null;
       return h('div', { className: 'sdp-batchbar' },
-        h(Spinner, { label: TF('genAllRunning', { done: S.batch.done, total: S.batch.total }) }),
+        h(Spinner, { label: TF('genAllRunning', { done: S.batch.variants ? S.batch.done+S.batch.failed+S.batch.skipped-S.batch.initialBlocked : S.batch.done, total: S.batch.total }) }),
+        S.batch.variants && h('progress',{max:S.batch.total,value:S.batch.done+S.batch.failed+S.batch.skipped-S.batch.initialBlocked,style:{width:'90px'}}),
+        S.batch.variants && h('span',null,uiText('成功 ','Done ')+S.batch.done+uiText(' · 失败 ',' · Failed ')+S.batch.failed+uiText(' · 跳过 ',' · Skipped ')+S.batch.skipped),
         h('span', { className: 'sdp-media-meta' }, TF('genAllCurrent', { name: S.batch.current || '—' })),
-        h(Btn, { tiny: true, onClick: () => { S.batch.stop = true; emit(); } }, T('genAllStop')),
+        h(Btn, { tiny: true, disabled:S.batch.stop,onClick: () => { S.batch.stop = true; emit(); } }, S.batch.stop ? uiText('当前请求结束后停止','Stopping after this request') : T('genAllStop')),
       );
     }
 
@@ -5859,9 +6066,64 @@ const CSS_DSH = `
       );
     }
 
+    let styleRun = null;
+    function styleTargets(p) {
+      return arr(p.assets).filter(a => !['voice', 'final'].includes(a.kind) && str(a.prompt).trim())
+        .sort((a,b) => Number(!!a.parentId) - Number(!!b.parentId));
+    }
+    async function optimizeAssetStyles(p) {
+      if (styleRun || S.batch.running || S.project !== p) return;
+      const style = str(p.bible.styleAnchor).trim();
+      const todo = styleTargets(p).map(a => ({ id:a.id, prompt:a.prompt, name:a.name, desc:a.desc, image:a.imageFile }));
+      if (!style || !todo.length) return;
+      const run = styleRun = { done:0, total:todo.length, stop:false };
+      const en = hostLang() === 'en';
+      let saved = 0, skipped = 0, failed = 0, error = '';
+      const valid = () => !run.stop && S.project && S.project.id === p.id && str(S.project.bible.styleAnchor).trim() === style;
+      const unchanged = t => {
+        const a = valid() && S.project.assets.find(x => x.id === t.id);
+        return a && !S.busy[t.id] && a.prompt === t.prompt && a.name === t.name && a.desc === t.desc && a.imageFile === t.image;
+      };
+      emit();
+      try {
+        for (const t of todo) {
+          if (!valid()) break;
+          await flush();
+          if (!unchanged(t)) { skipped++; run.done++; emit(); continue; }
+          let result;
+          try {
+            result = await api('assetStylePreview', {projectId:p.id, assetId:t.id});
+            if (!str(result.text).trim()) throw new Error(en ? 'Empty response' : '模型返回为空');
+          } catch(e) {
+            failed++; error = t.name + ' · ' + String(e.message || e);
+            run.done++; emit();
+            continue;
+          }
+          if (!valid()) break;
+          if (unchanged(t)) {
+            mutate(proj => {
+              const a = proj.assets.find(x => x.id === t.id);
+              a.prompt = result.text;
+              a.updatedAt = Date.now();
+            });
+            await flush();
+            saved++;
+          } else skipped++;
+          run.done++; emit();
+        }
+      } catch(e) { error = String(e.message || e); }
+      finally {
+        styleRun = null; emit();
+        toast((en ? 'Saved ' : '已保存 ') + saved + '/' + todo.length + (en ? ' · skipped ' : ' · 跳过 ') + skipped
+          + (en ? ' · failed ' : ' · 失败 ') + failed + (run.done < todo.length ? (en ? ' · stopped' : ' · 已停止') : '') + (error ? '\n' + error : ''));
+      }
+    }
     function AssetsStage(props) {
       const p = props.project;
       const codes = assetCodeMap(p.assets);
+      const enStyle = hostLang() === 'en';
+      const styleCount = styleTargets(p).length;
+      const hasStyle = !!str(p.bible.styleAnchor).trim();
       // 主列表只放「卡」：变体素材（场景角度 / 道具角度与状态）挂在主卡里，不进资产库，也不占筛选计数与批量生成。
       const cards = topAssets(p);
       // 成片卡（kind='final'）是分镜视频的镜像，不是可复用素材：「全部」只列素材卡，
@@ -5879,6 +6141,7 @@ const CSS_DSH = `
       const counts = LIBRARY_KINDS.reduce((m, k) => { m[k] = cards.filter((a) => a.kind === k).length; return m; }, {});
       const batchPlan = assetBatchPlan(cards, false);
       const batchForce = assetBatchPlan(cards, true);
+      const variantsAll=variantPlan(p,variantTypes,false);
       const nonBatch = cards.filter((a) => BATCH_ASSET_KINDS.indexOf(a.kind) < 0).length;
       const addAsset = () => {
         const kind = S.assetFilter === 'all' ? 'character' : S.assetFilter;
@@ -5921,15 +6184,25 @@ const CSS_DSH = `
               disabled: S.assetFilter === 'final',
               title: S.assetFilter === 'final' ? T('assetsFinalNoNew') : undefined,
             }, '+ ' + T('assetsNew')),
-            h(Btn, { tiny: true, onClick: openAssetGen, disabled: !!assetJob }, T('assetsSync')),
+            h(Btn, { tiny: true, onClick: openAssetGen, disabled: !!assetJob || !!styleRun || S.batch.running }, T('assetsSync')),
+            styleRun ? h(Btn, { tiny:true, disabled:styleRun.stop, onClick:() => {styleRun.stop = true; emit();} },
+              (styleRun.stop ? (enStyle ? 'Stopping ' : '正在停止 ') : (enStyle ? 'Stop style pass ' : '停止画风优化 ')) + styleRun.done + '/' + styleRun.total)
+              : h(ArmBtn, { key:p.id + ':' + styleCount, onClick:() => optimizeAssetStyles(p),
+                disabled:!!assetJob || S.batch.running || !hasStyle || !styleCount,
+                title:hasStyle ? (enStyle ? 'All existing visual prompts including variants. Images stay unchanged.' : '处理全项目已有视觉提示词，含变体和机位，保留图片') : (enStyle ? 'Set project style first' : '请先在立项填写画风'),
+                confirmShort:(enStyle ? 'Confirm AI rewrite · ' : '确认 AI 改写全部提示词 · ') + styleCount,
+              }, (enStyle ? 'Apply project style · ' : '按项目画风批量优化 · ') + styleCount),
             h(Btn, { tiny: true, onClick: openPicker }, T('assetsImport')),
             h(Btn, {
               tiny: true, onClick: () => generateAllAssets(false),
-              disabled: S.batch.running || !batchPlan.pending,
+              disabled: !!styleRun || S.batch.running || !batchPlan.pending,
             }, TF('genAllN', { n: batchPlan.pending })),
+            h(Btn,{tiny:true, disabled:!!styleRun || !!assetJob || S.batch.running || !variantsAll.count,
+              onClick:()=>{S.modal='variantBatch';emit();}},uiText('一键生成所有变种卡 · ','Generate all variants · ')+(variantsAll.count-variantsAll.existing)),
+            S.variantReport?.projectId===p.id && !S.batch.running && h(Btn,{tiny:true,onClick:()=>{S.modal='variantReport';emit();}},uiText('查看生成结果','View results')),
             h(ArmBtn, {
               tiny: true, onClick: () => generateAllAssets(true),
-              disabled: S.batch.running || !batchForce.pending,
+              disabled: !!styleRun || S.batch.running || !batchForce.pending,
               confirm: T('regenAllConfirm'), confirmShort: '✓',
             }, T('regenAll')),
           ),
@@ -6033,26 +6306,64 @@ const CSS_DSH = `
      * 剧本里这一集的原文（`## 第N集` 到下一个 `## ` 之前），含集标题那一行。
      * 口径与宿主 episodeNo 一致：有 chapterIndex 用章号，否则用集在列表里的序号。
      */
-    function episodeScreenplaySection(project, ep) {
-      const doc = str(project && project.screenplay && project.screenplay.text);
-      if (!doc || !ep) return '';
-      const idx = arr(project.episodes).findIndex((x) => x.id === ep.id);
-      const no = ep.chapterIndex != null ? num(ep.chapterIndex, 0) : (idx >= 0 ? idx + 1 : 0);
-      if (!no) return '';
-      const lines = [];
-      let inSection = false;
-      doc.split(/\r?\n/).some((line) => {
-        const m = line.match(/^##\s*第\s*(\d+)\s*集/);
+    // Standalone client mirror of screenplay.js. Parity checked in test-client.
+    function episodeNumber(label) {
+      const digits = label.normalize('NFKC').replace(/[〇两零一二三四五六七八九]/g,
+        c => c === '〇' ? '0' : c === '两' ? '2' : String('零一二三四五六七八九'.indexOf(c)));
+      if (/^\d+$/.test(digits)) return Number(digits);
+      const m = digits.match(/^(?:([1-9])百)?0?(?:([1-9]?)十)?(\d)?$/);
+      if (!m) return null;
+      return Number(m[1] || 0) * 100 + (m[2] === undefined ? 0 : Number(m[2] || 1) * 10) + Number(m[3] || 0);
+    }
+    function scriptMaterial(project, ep, options = {}) {
+      const doc = String(project.screenplay?.text || '').trim() ? String(project.screenplay.text) : '';
+      const index = project.episodes.findIndex(e=>e.id===ep.id);
+      const no = Number(ep.chapterIndex)>0 ? Number(ep.chapterIndex) : index+1;
+      const chapters = project.novel?.chapters || [];
+      const chapter = chapters.find(c=>Number(c.index)===Number(options.chapter || no));
+      const sections = [];
+      let current;
+      for (const line of doc.split(/\r?\n/)) {
+        const m = line.match(/^\s*##\s*第\s*([\d０-９零〇一二两三四五六七八九十百]+)\s*集/);
         if (m) {
-          if (inSection) return true;
-          inSection = num(m[1], 0) === no;
-          if (inSection) lines.push(line);
-          return false;
-        }
-        if (inSection) lines.push(line);
-        return false;
-      });
-      return lines.join('\n').trim();
+          current = {no:episodeNumber(m[1]), lines:[]};
+          sections.push(current);
+        } else if (current) current.lines.push(line);
+      }
+      const section = sections.find(s=>s.no===no);
+      const single = project.episodes.length===1 && sections.length<=1;
+      const scenes = ep.script?.scenes || [];
+      const sources = {
+        full:doc,
+        episode:section ? section.lines.join('\n').trim() : single && !sections.length ? doc : '',
+        chapter:String(chapter?.text || '').trim(),
+        scenes:scenes.map((s,i)=>'### '+(s.heading || '第'+(i+1)+'场')+'\n\n'+s.body).join('\n\n').trim(),
+        custom:String(options.custom || '').trim(),
+      };
+      const key = !options.source || options.source==='auto'
+        ? single && doc ? 'full' : sources.episode ? 'episode' : sources.chapter ? 'chapter' : 'scenes'
+        : options.source;
+      if (!Object.hasOwn(sources,key)) throw Error('未知素材来源');
+      const text=sources[key];
+      const lines=text.split(/\r?\n/);
+      const named=/^\s*(?:#{1,6}\s*)?(?:\*\*|__|【|\[)?((?:第\s*[\d０-９零〇一二两三四五六七八九十百]+\s*[幕场]|场\s*\d+)(?=$|[\s:：·、.。—\-】\]*_]).*)$/;
+      const explicit=lines.some(line=>named.test(line));
+      let part;
+      let acts=0;
+      const parts=[];
+      for (const line of lines) {
+        const match=line.match(named) || (!explicit && line.match(/^\s*#{3,4}\s+(.+)$/));
+        if (match) {
+          const heading=match[1].replace(/\*\*|__/g,'').replace(/[】\]]$/,'').trim();
+          if (/^第[^场幕]*幕/.test(heading)) acts++;
+          part={heading,body:[]};
+          parts.push(part);
+        } else if (/^\s*#{1,2}\s+/.test(line)) part=null;
+        else if (part) part.body.push(line);
+      }
+      const rows=key==='scenes' ? scenes.map(({heading,body})=>({heading,body}))
+        : parts.map(s=>({heading:s.heading,body:s.body.join('\n').trim()})).filter(s=>s.body);
+      return {key,text,no,rows,acts,chapterTitle:key==='chapter'?chapter?.title:''};
     }
 
     function mainSceneImage(project, asset, reservedId) {
@@ -6083,8 +6394,8 @@ const CSS_DSH = `
       // 同名或包含多个地点的场头不盲选；如“客厅”和“老宅客厅”只取较具体者。
       const best = matches.filter(g => !matches.some(other => other !== g &&
         norm(other.parent.name) !== norm(g.parent.name) && norm(other.parent.name).includes(norm(g.parent.name))));
-      const choices = groups.flatMap(g => g.cards.map(card => ({card, parent:g.parent})));
-      const parent = best.length === 1 ? best[0].parent : null;
+      const choices = groups.filter(g=>!scene.sceneAssetId || g.parent.id===scene.sceneAssetId).flatMap(g => g.cards.map(card => ({card, parent:g.parent})));
+      const parent = scene.sceneAssetId ? groups.find(g=>g.parent.id===scene.sceneAssetId)?.parent : best.length === 1 ? best[0].parent : null;
       const preferred = mainSceneImage(project, parent);
       const auto = parent ? choices.find(x => x.parent.id === parent.id && x.card.id !== preferred.id) : null;
       const chosen = scene.spaceRefId ? choices.find(x => x.card.id === scene.spaceRefId) : auto;
@@ -6114,14 +6425,128 @@ const CSS_DSH = `
           : (en?'Add an image to a scene variant first':'请先在场景资产的变种卡中生成或上传图片')) );
     }
 
+    function insertScene(ep, draft, position) {
+      const scenes=ep.script.scenes;
+      const i=position==='end' ? scenes.length : scenes.findIndex(s=>s.id===position.slice(2));
+      if (i<0) return null;
+      const row={id:uid('sc'),heading:str(draft.heading).trim(),body:str(draft.body).trim(),
+        sceneAssetId:draft.sceneAssetId || '',spaceRefId:draft.spaceRefId || ''};
+      scenes.splice(i+(position.startsWith('a:')?1:0),0,row);
+      scenes.forEach((s,n)=>{s.no=n+1;});
+      return row;
+    }
+    function SceneBinding({project,scene,onChange}) {
+      const t=uiText;
+      const cards=project.assets.filter(a=>a.kind==='scene' && a.name);
+      return h(Field,{label:t('关联场景资产','Scene asset')},h(Select,{value:scene.sceneAssetId || '',onChange,
+        options:[{value:'',label:t('自动匹配场景','Match by heading')},
+          ...(scene.sceneAssetId && !cards.some(a=>a.id===scene.sceneAssetId)?[{value:scene.sceneAssetId,label:t('场景已失效，请重选','Unavailable, select again')}]:[]),
+          ...cards.map(a=>({value:a.id,label:a.name}))]}));
+    }
+    function NewSceneModal({project,ep}) {
+      const t=uiText;
+      const [draft,setDraft]=useState({heading:'',body:''});
+      const [pos,setPos]=useState(S.scenePosition || 'end');
+      const [saving,setSaving]=useState(false);
+      const options=[{value:'end',label:t('在最后一场之后','End of episode')}];
+      ep.script.scenes.forEach((s,i)=>{
+        const name=(i+1)+' · '+s.heading;
+        options.push({value:'b:'+s.id,label:t('之前 · ','Before · ')+name},{value:'a:'+s.id,label:t('之后 · ','After · ')+name});
+      });
+      const add=async()=>{
+        if (saving || S.modal!=='newScene' || !draft.body.trim()) return;
+        setSaving(true);
+        try {
+          await flush();
+          if (S.modal!=='newScene' || currentEpisode()!==ep || S.project!==project) return;
+          if (!options.some(o=>o.value===pos)) { toast(t('插入位置已变更','Position changed')); return; }
+          let row;
+          mutate(()=>{row=insertScene(ep,draft,pos);});
+          closeExtra();
+          setTimeout(()=>document.getElementById?.('sdp-scene-'+row.id)?.scrollIntoView?.({block:'center'}),80);
+          await flush();
+        } catch(e) {toast(String(e.message || e));}
+        finally {setSaving(false);}
+      };
+      return h(Modal,{title:t('新增分场剧本','Add scene'),onClose:closeExtra},
+        h(Field,{label:t('所属集数','Episode')},ep.title || String(project.episodes.indexOf(ep)+1)),
+        h(Field,{label:t('插入位置','Insert at')},h(Select,{value:pos,options,onChange:setPos})),
+        h(Field,{label:t('分场标题','Heading')},h(TextInput,{value:draft.heading,placeholder:T('scriptHeadingPh'),onChange:heading=>setDraft({...draft,heading})})),
+        h(SceneBinding,{project,scene:draft,onChange:sceneAssetId=>setDraft({...draft,sceneAssetId,spaceRefId:''})}),
+        h(SpaceChoice,{project,scene:draft,onChange:spaceRefId=>setDraft({...draft,spaceRefId})}),
+        h(Field,{label:t('分场剧本正文（必填）','Scene body (required)')},h(TextArea,{rows:7,value:draft.body,placeholder:T('scriptBodyPh'),onChange:body=>setDraft({...draft,body})})),
+        h('div',{className:'sdp-toolbar'},h(Btn,{onClick:closeExtra},t('取消','Cancel')),
+          h(Btn,{variant:'primary',disabled:saving || !draft.body.trim(),onClick:add},t('确认新增','Add scene'))));
+    }
     function ScriptStage(props) {
       const { project, ep } = props;
       const h3Job = arr(S.jobs).find((j) => j.kind === 'h3' && j.status === 'running'
         && j.projectId === project.id && (!j.episodeId || j.episodeId === ep.id));
-      // 0.48：卡头只留一个「生成分场剧本」——和立项 / 设定集同一套：点了先开生成窗口
-      //（素材 / 提示词 / 覆盖确认都在窗里），不再在卡上直接重拆、也不再手加一场。
+      const [confirmShots,setConfirmShots]=useState('');
+      const [starting,setStarting]=useState(false);
+      const covered=new Set(ep.shots.map(s=>s.sceneId));
+      const missing=ep.script.scenes.filter(s=>!covered.has(s.id));
+      const videos=ep.shots.filter(s=>s.videoFile).length;
+      const newScene = id => { S.scenePosition=id?'a:'+id:'end'; S.modal='newScene'; emit(); };
       const genJob = arr(S.jobs).find((j) => j.kind === 'autofill' && j.status === 'running'
         && j.projectId === project.id && (!j.episodeId || j.episodeId === ep.id));
+      const allBusy=starting || !!genJob || !!h3Job || arr(S.jobs).some(j=>j.projectId===project.id &&
+        j.episodeId===ep.id && j.status==='running' && ['shots','video'].includes(j.kind));
+      const batchJob=genJob?.targetId==='episodeShots' ? genJob : null;
+      const [details,setDetails]=useState(null);
+      const t=uiText;
+      const tasks=arr(S.jobs).filter(j=>j.projectId===project.id && j.episodeId===ep.id && (j.targetId==='episodeShots'||j.kind==='shots'));
+      const last=batchJob || tasks.find(j=>j.targetId==='episodeShots');
+      const report=last?.report;
+      const showDetails=async (scene,job)=>{
+        try {
+          if (scene) await flush();
+          const data=scene ? await api('previewSceneShots',{projectId:project.id,episodeId:ep.id,sceneId:scene.id})
+            : await api('shotTaskDetails',{projectId:project.id,jobId:job.id});
+          if (S.project?.id===project.id && currentEpisode()?.id===ep.id) setDetails({data,job,scene});
+        } catch(e) {toast(String(e.message || e));}
+      };
+      const stop=async()=>{
+        try {
+          await api('stopEpisodeShots',{projectId:project.id,jobId:batchJob.id});
+          batchJob.stopRequested=true; emit();
+        } catch(e) {toast(String(e.message || e));}
+      };
+      const pre=text=>h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:'12px',maxHeight:'45vh',overflow:'auto'}},text);
+      const panel=details && h(Modal,{wide:true,title:details.scene?t('预览分镜生成请求','Preview shot request'):t('分镜任务详情','Shot generation details'),
+        onClose:()=>setDetails(null)},
+        details.scene ? h('div',null,
+          h('p',null,details.scene.heading+' · '+(details.data.primary||'—')+' · '+t('辅助图 ','Guide ')+(details.data.guide||'—')),
+          pre('System\n'+details.data.system+'\n\nUser\n'+details.data.prompt+'\n\n'+JSON.stringify({image:details.data.imageName,maxTokens:details.data.maxTokens,temperature:details.data.temperature})))
+        : h('div',null,
+          h('div',{className:'sdp-toolbar'},
+            h(Btn,{tiny:true,onClick:()=>showDetails(null,details.job)},t('刷新详情','Refresh')),
+            tasks.length>1 && h(Select,{value:details.job.id,onChange:id=>showDetails(null,tasks.find(j=>j.id===id)),
+              options:tasks.map(j=>({value:j.id,label:new Date(j.startedAt).toLocaleTimeString()+' · '+(j.kind==='shots'?t('单场','Scene'):t('批量','Batch'))+' · '+j.message}))})),
+          details.data.error && h('div',{className:'sdp-warnbox'},details.data.error),
+          details.data.report && details.data.status!=='running' && h('div',{className:'sdp-toolbar'},
+            details.data.report.failed.length>0 && h(ArmBtn,{disabled:allBusy,confirm:t('使用原生成方式','Use original mode'),confirmShort:t('确认重试','Confirm retry'),
+              onClick:()=>{setDetails(null);startAll(details.data.report.replace,details.data.report.failed.map(f=>f.id));}},t('重试此任务失败场次','Retry failed scenes')),
+            details.data.report.remaining.length>0 && h(ArmBtn,{disabled:allBusy,confirm:t('使用原生成方式','Use original mode'),confirmShort:t('确认继续','Confirm resume'),
+              onClick:()=>{setDetails(null);startAll(details.data.report.replace,details.data.report.remaining);}},t('继续此任务剩余场次','Resume remaining scenes'))),
+          details.data.report?.replace && h('div',{className:'sdp-hint'},t('此任务为替换模式，重试或继续会替换成功场次的当前分镜和视频绑定。','Replace mode overwrites the current shots and video links of successful scenes.')),
+          arr(details.data.traces).map((x,i)=>h('details',{key:i,open:!!x.failedAt,style:{padding:'10px 0'}},
+            h('summary',{style:{cursor:'pointer'}},(x.heading||x.sceneId)+' · '+x.phase+' · '+((x.ms??(Date.now()-x.started))/1000).toFixed(1)+'s · '+t('重试 ','Retries ')+Math.max(0,x.calls.length-1)),
+            h('p',null,[x.failedAt,x.primary,x.guide,...x.fixes,...x.errors].filter(Boolean).join(' · ')),
+            x.calls.map((call,k)=>h('details',{key:k},h('summary',{style:{cursor:'pointer'}},t('请求 ','Request ')+(k+1)+' · '+(call.ms??'…')+' ms'),
+              pre('System\n'+call.system+'\n\nUser\n'+call.prompt+'\n\n'+JSON.stringify({image:call.usedImage?x.imageName:'',maxTokens:call.maxTokens,temperature:call.temperature})+'\n\n'+t('原始返回','Raw response')+'\n'+(call.raw||'')+'\n'+(call.error||''))))))));
+      const startAll=async (replace,sceneIds)=>{
+        if (allBusy) return;
+        setStarting(true);
+        try {
+          await flush();
+          if (S.project!==project || currentEpisode()!==ep) return;
+          await runJob('episodeShots',{projectId:project.id,episodeId:ep.id,baseRev:S.rev,replace,sceneIds});
+          setConfirmShots('');
+          toast(T('sceneShotsQueued'));
+        } catch(e) {toast(String(e.message || e));}
+        finally {setStarting(false);}
+      };
       const openGen = () => {
         S.genTabScript = 'source';
         S.modal = 'scriptGen';
@@ -6187,25 +6612,52 @@ const CSS_DSH = `
         h3Job ? h('div', { className: 'sdp-warnbox' }, TF('h3JobRunning', {
           p: Math.round(num(h3Job.progress, 0) * 100), msg: h3Job.message || '',
         })) : null,
-        genJob ? h('div', { className: 'sdp-warnbox' }, TF('scriptRunning', { msg: genJob.message || '' })) : null,
+        panel,
+        confirmShots===ep.id && h(Modal,{title:uiText('一键生成所有分镜','Generate all shots'),onClose:()=>setConfirmShots('')},
+          h('p',null,ep.title+' · '+ep.script.scenes.length+uiText(' 场，已有 ',' scenes, ')+ep.shots.length+uiText(' 段分镜',' existing segments')),
+          h('div',{className:'sdp-warnbox'},uiText('逐场替换成功场次的分镜，可能移除原有的 '+videos+' 个视频绑定。失败场次和未关联段保留。只生成分镜文字。','Successful scenes replace their old shots and video links. Failed scenes and unassigned shots stay intact.')),
+          h('div',{className:'sdp-toolbar'},
+            h(Btn,{disabled:allBusy,onClick:()=>setConfirmShots('')},T('cancel')),
+            h(Btn,{disabled:allBusy || !missing.length,variant:'primary',onClick:()=>startAll(false)},uiText('只补缺少分镜的场次 · ','Fill missing scenes · ')+missing.length),
+            h(Btn,{disabled:allBusy,onClick:()=>startAll(true)},uiText('确认重新生成全部','Replace all shots')))),
+        tasks.length>0 && h('div',{className:'sdp-toolbar'},
+          report && h('span',null,(report.stopped?t('已停止 · ','Stopped · '):'')+t('已保存 ','Saved ')+report.saved+'/'+report.total+t(' 场 · 失败 ',' scenes · Failed ')+report.failed.length+t(' · 待处理 ',' · Pending ')+report.remaining.length),
+          h(Btn,{tiny:true,onClick:()=>showDetails(null,tasks[0])},t('分镜任务详情','Shot details')),
+          batchJob && h(Btn,{tiny:true,disabled:batchJob.stopRequested,onClick:stop},batchJob.stopRequested?t('当前场结束后停止','Stopping after scene'):t('停止生成','Stop')),
+          !batchJob && report?.failed.length>0 && h(ArmBtn,{tiny:true,disabled:allBusy,onClick:()=>startAll(report.replace,report.failed.map(f=>f.id)),confirmShort:t('确认重试失败场次','Confirm retry'),confirm:t('成功后替换对应场次','Replace on success')},t('一键重试失败场次','Retry failed scenes')),
+          !batchJob && report?.remaining.length>0 && h(ArmBtn,{tiny:true,disabled:allBusy,onClick:()=>startAll(report.replace,report.remaining),confirmShort:t('确认继续','Confirm resume'),confirm:t('沿用上次生成方式','Use previous mode')},t('继续未完成场次','Resume remaining'))),
+        !batchJob && report?.replace && (report.failed.length>0 || report.remaining.length>0) && h('div',{className:'sdp-hint'},t('重试或继续沿用替换模式，仅成功场次替换当前分镜和视频绑定。','Retry and resume replace current shots and video links only on success.')),
+        !batchJob && report?.failed.map(f=>h('div',{key:f.id,className:'sdp-warnbox'},(f.heading||f.no)+' · '+f.error)),
+        !batchJob && last?.error && !report?.failed.length && h('div',{className:'sdp-warnbox'},last.error),
+        batchJob ? h('div',{className:'sdp-warnbox'},uiText('正在生成分镜 · ','Generating shots · ')+batchJob.message)
+          : genJob ? h('div', { className: 'sdp-warnbox' }, TF('scriptRunning', { msg: genJob.message || '' })) : null,
         h(ChapterBar, { project, ep }),
         h(Card, {
           title: T('stageScript'), sub: T('scriptHint'),
           actions: h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
             h3Ready ? h(ArmBtn, {
-              tiny: true, disabled: !!h3Job, onClick: startH3,
+              tiny: true, disabled: allBusy, onClick: startH3,
               title: T('h3EpisodeBtn'), confirm: T('h3EpisodeConfirm'), confirmShort: '✓ ' + T('h3EpisodeBtn'),
             }, T('h3EpisodeBtn')) : null,
+            h(Btn, {
+              tiny:true, disabled:!!genJob || !!h3Job, onClick:()=>newScene(),
+            },uiText('＋新增分场剧本','+ Add scene')),
             h(Btn, {
               tiny: true, variant: ep.script.scenes.length ? undefined : 'primary',
               disabled: !!genJob, onClick: openGen,
             }, T('scriptGen')),
+            h(Btn,{tiny:true,variant:'primary',disabled:allBusy || !ep.script.scenes.length,
+              title:uiText('按本集分场顺序生成分镜文字，不生成视频','Generate text for this episode, without video'),
+              onClick:()=>ep.shots.length ? setConfirmShots(ep.id) : startAll(false)},
+              batchJob ? uiText('分镜生成中…','Generating…') : uiText('一键生成所有分镜','Generate all shots')),
           ),
         },
           ep.script.scenes.length === 0
             ? h(Empty, { title: T('scriptEmptyTitle'), hint: T('scriptEmpty') })
             : h('div', { className: 'sdp-scenes' }, ep.script.scenes.map((s, i) => {
               const shotJob = sceneShotJob(s.id);
+              const latest=tasks.find(j=>j.targetId===s.id || j.report?.savedIds?.includes(s.id));
+              const failed=latest?.kind==='shots' && latest.status==='failed' && latest.error;
               const mine = arr(ep.shots).filter((x) => x.sceneId === s.id);
               const pct = shotJob ? Math.max(1, Math.round(num(shotJob.progress, 0) * 100)) : 0;
               const shotsLabel = shotJob ? TF('sceneShotsRunning', { p: pct }) : T('sceneShots');
@@ -6214,21 +6666,27 @@ const CSS_DSH = `
                 ? h(Btn, { tiny: true, disabled: true, title: shotsLabel }, shotsLabel)
                 : mine.length
                   ? h(ArmBtn, {
-                    tiny: true, onClick: () => genShots(s), title: T('sceneShotsHint'),
+                    tiny: true, disabled:!!batchJob || starting, onClick: () => genShots(s), title: T('sceneShotsHint'),
                     confirm: T('sceneShotsReplaceConfirm'), confirmShort: TF('sceneShotsReplaceShort', { n: mine.length }),
                   }, T('sceneShots'))
-                  : h(Btn, { tiny: true, onClick: () => genShots(s), title: T('sceneShotsHint') }, T('sceneShots'));
-              return h('div', { className: 'sdp-scene', key: s.id },
+                  : h(Btn, { tiny: true, disabled:!!batchJob || starting, onClick: () => genShots(s), title: T('sceneShotsHint') }, T('sceneShots'));
+              return h('div', { className: 'sdp-scene', key: s.id, id:'sdp-scene-'+s.id },
                 h('div', { className: 'sdp-scene-head' },
                   h('span', { className: 'sdp-scene-no' }, T('scriptScene') + ' ' + String(i + 1).padStart(2, '0')),
                   h(TextInput, { value: s.heading, placeholder: T('scriptHeadingPh'), onChange: (v) => setHeading(s.id, v) }),
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: '2px' } },
+                    h(Btn,{tiny:true,onClick:()=>showDetails(s)},t('预览分镜请求','Preview request')),
                     shotsBtn,
+                    h(Btn,{tiny:true,disabled:!!genJob || !!h3Job,onClick:()=>newScene(s.id)},uiText('在此后新增','Insert after')),
                     h(MoveBtns, { first: i === 0, last: i === ep.script.scenes.length - 1, onUp: () => move(s.id, -1), onDown: () => move(s.id, 1) }),
                     h(DeleteBtn, { onDelete: () => del(s.id) }),
                   ),
                 ),
+                failed && h('div',{className:'sdp-warnbox'},
+                  h('div',null,t('上次单场生成失败 · ','Last attempt failed · ')+failed),
+                  h(Btn,{tiny:true,onClick:()=>showDetails(null,latest)},t('查看本场失败详情','Inspect failed attempt'))),
                 h(TextArea, { value: s.body, rows: 4, placeholder: T('scriptBodyPh'), onChange: (v) => setBody(s.id, v) }),
+                !shotJob && !genJob && h(SceneBinding,{project,scene:s,onChange:id=>mutate(()=>{s.sceneAssetId=id;s.spaceRefId='';})}),
                 h(SpaceChoice, {project, scene:s, disabled:!!shotJob || !!genJob, onChange:value=>mutate(p=>{
                   const episode = p.episodes.find(x=>x.id === ep.id);
                   const row = episode && episode.script.scenes.find(y=>y.id === s.id);
@@ -6669,7 +7127,7 @@ const CSS_DSH = `
                   const body=layoutPrompt(activeText,0);
                   if(body.slice(c.start,c.start+c.before.length)!==c.before) return toast(T('shotsOptimizeStale'));
                   const next=body.slice(0,c.start)+c.after+body.slice(c.start+c.before.length);
-                  mutate(p=>{const t=shotIn(p);if(t && shotEditKey(t)===optimizedFor)t.videoPrompt=layoutPrompt(next,space?allRefs.indexOf(space.id)+1:0);});
+                  mutate(p=>{const t=shotIn(p);if(t && shotEditKey(t)===optimizedFor)t.videoPrompt=layoutPrompt(next,space?allRefs.indexOf(space.id)+1:0,environment.references(p,t).info);});
                   setOptimized('');setOptimizedFor('');
                 }},'仅应用此镜'))) : h('div',{className:'sdp-translate-body'},optimized),
             ) : null,
@@ -6775,12 +7233,158 @@ const CSS_DSH = `
     // 右侧「生成视频 + 实时进度 + 成片播放/下载」。
     // ============================================================
     // 点击时按当前草稿计算。只检查可观察的引用和文本，不请求模型。
+    // BEGIN sceneFidelity (generated by scripts/sync-fidelity.mjs)
+    function sceneFidelity() {
+      const clean = s => String(s || '').replace(/<[^>]+>|\[Chinese\]/gi,'').normalize('NFKC').replace(/[\s\p{P}]/gu,'');
+      const vo = /^(?:旁白|解说(?:词)?|画外音|narrator|V\.?O\.?|.{0,10}(?:男声|女声|童声|人声|声音))$/i;
+      const visual = /^(?:动作|场面|场景|画面|环境|布景|时间|地点|人物|角色设定|服装|灯光|光线|光影|景别|镜头|机位|运镜|转场|出场|道具|特效|音效|音乐|拟音|字幕|屏幕|备注|描述|视觉|构图|氛围|背景|闪回|音响|action\b|visual\b|camera\b|sfx\b)/i;
+      function parse(body) {
+        const lines=[], actions=[], order=[];
+        function action(raw) {
+          for (const part of raw.split(/[。！？；;!?]+|[，,](?=(?:日月|天地|(?:所有|一切)?声音|(?:一只|一双)?.{0,6}眼.{0,6}睁开|.{0,8}闪回|画面切|镜头切|骤然|瞬间|突然|随后|紧接着))/)) {
+            const text=part.trim();
+            if (!clean(text)) continue;
+            actions.push(text);
+            order.push('A'+actions.length+' '+text);
+          }
+        }
+        function speak(name,words,off) {
+          const text=words.trim().replace(/^<d>\s*(?:\[Chinese\])?\s*|<\/d>$/gi,'').replace(/^[「『“"](.*)[」』”"]$/,'$1').trim();
+          if (!clean(text)) return;
+          lines.push({name,text,off});
+          order.push('D'+lines.length+' '+name+(off?'（画外）':'')+'「'+text+'」');
+        }
+        for (let raw of String(body||'').replace(/([」”』"])\s*(?=[\p{L}·]{1,12}(?:[（(][^）)]*[）)])?\s*[：:])/gu,'$1\n').split(/\r?\n/)) {
+          raw=raw.replace(/\*\*/g,'').replace(/^[\s•#>*-]+/,'').trim();
+          // Separate an inline speaker after an action without splitting quoted dialogue.
+          const inline=raw.match(/^(.+[。！？；])\s*([^，。！？；：:\n]{1,16}(?:[（(][^）)]*[）)])?\s*[：:]\s*[「“"『].*)$/);
+          if(inline) {action(inline[1]);raw=inline[2];}
+          const m=raw.match(/^([^：:\n]{1,50})[：:]\s*(.+)$/);
+          const name=m?.[1].replace(/[（(【][^）)】]*[）)】]/g,'').trim() || '';
+          const label=name && (!visual.test(name) || vo.test(name)) && !/[，。；、！？,;!?]/.test(name) && !/闪回|写着|一行字|显示|出现字幕/.test(name) && name.length<=14;
+          const off=!!label && (vo.test(name)||/画外|旁白|[（(]V\.?O\.?/i.test(m[1]));
+          const tags=[...raw.matchAll(/<d>(.*?)<\/d>/gi)];
+          if(tags.length) {
+            if(!label) action(raw.replace(/<d>.*?<\/d>/gi,''));
+            for(const t of tags) speak(label?name:'对白',t[1],off);
+          } else if(label) {
+            const quoted=m[2].match(/^[「“『"]([^」”』"]+)[」”』"](.*)$/);
+            if(quoted && !/^[「“『"]/.test(quoted[2].trim())) {
+              speak(name,quoted[1],off);
+              if(quoted[2].trim()) action(quoted[2]);
+            } else speak(name,m[2].replace(/^[（(][^）)]*[）)]\s*/,''),off);
+          }
+          else action(raw);
+        }
+        return {lines,actions,order};
+      }
+      function actionBody(text) {
+        return String(text||'').split(/^\s*(?:detailed_description|integrated_multimodal_description)\s*:/im).pop()
+          .split(/^\s*(?:overall_soundscape|non_diegetic_music)\s*:/im)[0];
+      }
+      function events(text) {
+        const source=actionBody(text);
+        const result=[];
+        let start=0;
+        for(const m of source.matchAll(/<d>([\s\S]*?)<\/d>/gi)) {
+          const cue=source.slice(start,m.index).split(/\[Shot \d+\]/i).pop();
+          const id=[...cue.matchAll(/\((S\d+)\)/g)].at(-1)?.[1];
+          result.push({text:m[1].replace(/^\s*\[Chinese\]\s*/i,'').trim(),id,
+            off:/narrator|voice[ -]?over|off[ -]?screen (?:voice|narration)|旁白|画外音/i.test(cue)});
+          start=m.index+m[0].length;
+        }
+        return result;
+      }
+      // Allow one long sentence to span cuts, but keep each speaker's line boundary.
+      function compare(script,texts,neighbours=[]) {
+        const issues=[],bindings=texts.map(()=>[]);
+        const actual=texts.flatMap((t,i)=>events(t).map(e=>({...e,i})));
+        const expected=script.lines;
+        const remaining=expected.map(l=>clean(l.text));
+        let cursor=0;
+        for (let k=0;k<actual.length;k++) {
+          const a=actual[k];
+          let word=clean(a.text);
+          let j=remaining.indexOf(word);
+          if(j<0 && word && remaining[cursor]?.startsWith(word)) {
+            let end=k;
+            while(remaining[cursor]!==word && remaining[cursor].startsWith(word) && end+1<actual.length)
+              word+=clean(actual[++end].text);
+            if(remaining[cursor]===word) j=cursor;
+            else word=clean(a.text);
+          }
+          if(j<0) {
+            const foreign=neighbours.find(n=>n.lines.some(l=>clean(l.text)===word));
+            const duplicate=expected.findIndex(l=>clean(l.text)===word);
+            const reason=duplicate>=0?'重复台词 · '+expected[duplicate].name+'「'+a.text+'」':
+              (foreign?'串入第'+foreign.no+'场台词':'多出或改写台词')+'「'+a.text+'」';
+            issues.push({i:a.i,reason});
+            continue;
+          }
+          if(j!==cursor) issues.push({i:a.i,reason:'台词顺序不符，应先说「'+expected[cursor].text+'」'});
+          const line=expected[j];
+          let spoken='';
+          do {
+            const event=actual[k];
+            bindings[event.i].push({...event,line,lineIndex:j});
+            if(line.off && !event.off) issues.push({i:event.i,reason:line.name+'缺画外音标记「'+line.text+'」'});
+            spoken+=clean(event.text);
+            if(spoken===word) break;
+            k++;
+          } while(k<actual.length);
+          remaining[j]=null;
+          while(cursor<remaining.length && remaining[cursor]===null) cursor++;
+        }
+        remaining.forEach((word,j)=>{
+          if(word) issues.push({i:null,reason:'漏台词 · '+expected[j].name+'「'+expected[j].text+'」'});
+        });
+        return {issues,bindings};
+      }
+
+      // Bilingual cues are advisory for old prompts. Do not infer meaning from a summary or dialogue.
+      const cues=[
+        [/眼[^。；，]{0,8}睁开|睁开[^。；，]{0,6}眼/,/眼.{0,8}睁开|睁开.{0,6}眼|eyes?\b.{0,32}(?:open|unseal)|open\w*.{0,25}\beyes?\b/i],
+        [/亮如白昼|亮如白日/,/白昼|白日|daylight|midday|broad day|bright as day|daytime/i],
+        [/日月.{0,6}(?:停|静止)/,/日月.{0,8}停|(?:sun|moon|celestial).{0,90}(?:still|stop|halt|freez|froze|suspend|motionless)|(?:still|stop|halt|freez|froze|suspend|motionless).{0,90}(?:sun|moon|celestial)/i],
+        [/(?:声音|声响).{0,6}消失|万籁俱寂|骤然无声/,/无声|静默|消失|silenc|silent|mute|(?:audio|sound).{0,35}(?:cut|drop|cease|stop|vanish|die|gone)/i],
+        [/闪回/,/闪回|flash[ -]?back|memory|cut to the past|回忆/i],
+        [/饮尽|一饮而尽/,/饮尽|一饮而尽|drink\w*|drain\w*|gulp\w*|empties/i],
+        [/黑场|切黑|淡出至黑/,/黑场|切黑|淡出至黑|blackout|(?:cut|fade|go|turn)\w*.{0,16}black/i],
+        [/白光.{0,8}吞没/,/白光|white[ -]?out|white (?:light|flash|glare)|blinding/i],
+        [/开门|推门/,/开门|推门|door.{0,20}(?:open|swing)|(?:open|push)\w*.{0,24}door/i],
+        [/关门|门合上/,/关门|门合上|door.{0,20}(?:shut|clos|slam)|(?:shut|clos|slam)\w*.{0,24}door/i],
+      ];
+      function reviewActions(script,texts) {
+        const issues=[];
+        const bodies=texts.map(t=>actionBody(t).replace(/<d>[\s\S]*?<\/d>/gi,''));
+        let last=-1;
+        for(const part of script.actions.flatMap(a=>a.split(/[，,]/))) {
+          for(const [src,target] of cues) {
+            if(!src.test(part)) continue;
+            const sound=/声音|声响|万籁|无声/.test(part);
+            const found=bodies.flatMap((body,i)=>{
+              const shot=body.indexOf('[Shot 1]');
+              const content=shot<0 || /闪回/.test(part) ? body : ' '.repeat(shot)+body.slice(shot);
+              const text=sound?content+'\n'+(String(texts[i]).split(/overall_soundscape:/i)[1]||''):content;
+              return [...text.matchAll(new RegExp(target.source,'gi'))].map(m=>[i,m.index]);
+            });
+            const hit=found.find(([i,pos])=>i*1e7+pos>=last);
+            if(hit) last=hit[0]*1e7+hit[1];
+            else issues.push({i:found[0]?.[0]??null,reason:(found.length?'疑似顺序颠倒':'未匹配关键动作')+'，请核对「'+part.trim()+'」'});
+          }
+        }
+        return issues;
+      }
+      return {parse,clean,events,actionBody,compare,reviewActions};
+    }
+    const fidelity=sceneFidelity();
+    // END sceneFidelity
     function shotReview(project, ep, scope, en) {
       const say = (zh, english) => en ? english : zh;
       const assets = new Map(arr(project.assets).map(a => [a.id, a]));
       const scenes = arr(ep.script && ep.script.scenes);
       const byScene = new Map(scenes.map(s => [s.id, []]));
-      const norm = s => str(s).toLowerCase().replace(/[\s\p{P}]+/gu, '');
+      const scripts=scenes.map((s,i)=>({...fidelity.parse(s.body),no:i+1}));
       const rows = [], seen = new Map();
       let count = 0, seconds = 0;
       const all = arr(ep.shots);
@@ -6801,6 +7405,7 @@ const CSS_DSH = `
         if (prev) add('提示词与第 ' + prev + ' 段相同，请核对是否重复', 'Same prompt as shot ' + prev);
         if (scenes.length && !byScene.has(s.sceneId)) add('未关联有效分场', 'Not linked to a valid scene');
         const refs = shotRefIds(s), voices = shotVoiceIds(s);
+        issues.push(...environment.review(text,environment.references(project,s,refs),en));
         const linked = new Set();
         refs.forEach((id, j) => {
           const a = assets.get(id);
@@ -6849,16 +7454,31 @@ const CSS_DSH = `
           return;
         }
         if (scope === 'batch' && shots.every(s => s.videoFile)) return;
-        const spoken = norm(shots.map(s => shotSpeech(s)).join(''));
-        const issues = [];
-        for (const line of str(scene.body).split(/\n/)) {
-          const m = line.match(/^\s*([^：:\n]{1,24})[：:]\s*(.+)$/);
-          if (!m || /^(场景|时间|人物|地点|动作|音效|环境|镜头|画面|出场|道具)/.test(m[1])) continue;
-          const words = norm(m[2].replace(/[（(][^）)]*[）)]/g, ''));
-          if (words.length >= 3 && !spoken.includes(words))
-            issues.push(say('未匹配台词，核对原文 · ', 'Unmatched line · ') + line.trim().slice(0, 70));
+        const texts=shots.map(s=>shotPromptText(s) || s.dialogue || '');
+        const script=scripts[i];
+        const neighbours=scripts.filter(other=>Math.abs(other.no-script.no)===1);
+        const {issues,bindings}=fidelity.compare(script,texts,neighbours);
+        issues.push(...fidelity.reviewActions(script,texts));
+        bindings.forEach((events,index)=>{
+          for(const {line,id} of events) {
+            const cards=[...assets.values()].filter(a=>a.kind==='voice' && a.name===line.name);
+            if(cards.length!==1) continue;
+            const s=shots[index], key=cards[0].id;
+            if(!arr(s.voiceIds).includes(key) || (id && s.voiceSpeakers?.[key] && s.voiceSpeakers[key]!==id))
+              issues.push({i:index,reason:say('请核对音色 · ','Check voice · ')+line.name});
+          }
+        });
+        const grouped=new Map();
+        for(const issue of issues) {
+          const key=issue.i;
+          if(!grouped.has(key)) grouped.set(key,new Set());
+          grouped.get(key).add(issue.reason);
         }
-        if (issues.length) rows.push({title, id:shots[0].id, issues:[...new Set(issues)]});
+        for(const [index,problems] of grouped) {
+          const shot=shots[index??0];
+          const suffix=index==null?say(' · 全场',' · Scene'):say(' · 第 '+(all.indexOf(shot)+1)+' 段',' · Shot '+(all.indexOf(shot)+1));
+          rows.push({title:title+suffix,id:shot.id,issues:[...problems]});
+        }
       });
       return {rows, count, seconds:Math.round(seconds * 10) / 10};
     }
@@ -6870,7 +7490,7 @@ const CSS_DSH = `
         h('div', { className:'sdp-qc' },
           h('strong', null, count + say(' 段 · ',' shots · ') + seconds + say(' 秒 · ',' s · ') +
             (rows.length ? rows.length + say(' 处待核对',' entries to review') : say('未发现明显问题','No obvious issues'))),
-          h('div', {className:'sdp-qc-note'}, say('本地估算，每秒约 4 字，另留 2 秒。剧情检查只比对漏场和“人物：台词”，请人工核对改写及画面连续性。','Local estimate at 4 Chinese characters/s plus 2 s. Coverage checks missing scenes and speaker-labelled lines only. Review paraphrases and visual continuity manually.')),
+          h('div', {className:'sdp-qc-note'}, say('本地估算，每秒约 4 字，另留 2 秒。按分场核对台词、音色和部分关键动作。动作采用中英文关键词匹配，可能漏报或误报，请对照原文确认。','Local estimate at 4 Chinese characters/s plus 2 s. Checks lines, voices and selected action cues. Verify keyword matches against the script.')),
           rows.map((row,i) => h('section', {key:i},
             h('div', {className:'sdp-qc-line'}, h('b',null,row.title),
               h(Btn,{tiny:true,onClick:()=>onGo(row.id)},row.id ? say('查看分镜','View shot') : say('查看分场','View scenes'))),
@@ -8120,131 +8740,104 @@ const CSS_DSH = `
      * 分场剧本卡头「生成分场剧本」弹窗（0.48）。
      * 和立项 / 设定集窗口同一套：素材页排最左、默认选中，页脚就是「生成分场剧本」；
      * 提示词页 = 「提示词设置 → 分场剧本」。执行的是宿主 autoFill 的 script 阶段：
-     * 剧本里已有这一集的分场时逐场照抄（不调模型），没有时才用这条模板把原文写成场。
+     * 默认 AI 分场，显式选择原文拆分时才跳过模型。
      */
     function ScriptGenModal() {
       const p = S.project || {};
       const ep = currentEpisode();
       const job = arr(S.jobs).find((j) => j.kind === 'autofill' && j.status === 'running'
         && j.projectId === p.id && (!j.episodeId || (ep && j.episodeId === ep.id)));
-      const docSection = ep ? episodeScreenplaySection(p, ep) : '';
-      const docScenes = (docSection.match(/^#{3,4}\s*\S/gm) || []).length;
-      const fromDoc = docScenes > 0;
-      const chapter = ep && ep.chapterIndex != null
-        ? arr(p.novel && p.novel.chapters).find((c) => num(c.index) === num(ep.chapterIndex))
-        : null;
-      const chapterText = str(chapter && chapter.text).trim();
-      const scenes = arr(ep && ep.script && ep.script.scenes);
-      const sceneText = scenes
-        .map((s) => (str(s.heading).trim() ? '### ' + str(s.heading).trim() + '\n\n' : '') + str(s.body))
-        .join('\n\n').trim();
-      // 和宿主 episodeSource 同口径：剧本这一集（有没有分场都算）→ 章节原文 → 已有分场。
-      const preview = docSection || chapterText || sceneText;
-      const idx = ep ? arr(p.episodes).findIndex((x) => x.id === ep.id) : -1;
-      const no = ep ? (ep.chapterIndex != null ? num(ep.chapterIndex, 0) : idx + 1) : 0;
-      const source = fromDoc
-        ? {
-          label: TF('scriptGenSourceDoc', { n: no }),
-          meta: TF('scriptGenSourceDocMeta', { m: docScenes }),
-        }
-        : docSection
-          ? { label: TF('scriptGenSourceDoc', { n: no }), meta: T('scriptGenSourceProseMeta') }
-          : chapterText
-            ? {
-              label: TF('scriptGenSourceChapter', { n: no, t: str(chapter && chapter.title) || T('chapter') }),
-              meta: T('scriptGenSourceChapterMeta'),
-            }
-            : sceneText
-              ? { label: T('scriptGenSourceScenes'), meta: T('scriptGenSourceScenesMeta') }
-              : { label: T('genSourceNone'), meta: '' };
-      const hasSource = !!preview;
-      const filled = scenes.length > 0;
-      const [tab, setTabState] = useState(() => (S.genTabScript === 'prompt' ? 'prompt' : 'source'));
-      const [armed, setArmed] = useState(false);
-      const prompt = usePromptDraft('script', () => setArmed(false));
-      const close = () => { S.modal = null; emit(); };
-      const setTab = (v) => { S.genTabScript = v; setTabState(v); setArmed(false); };
-      const goScreenplay = () => { S.stage = 'screenplay'; S.modal = null; emit(); };
-      useEffect(() => {
-        if (!armed) return undefined;
-        const t = setTimeout(() => setArmed(false), 2600);
-        return () => clearTimeout(t);
-      }, [armed]);
-      const model = (S.h3Info && S.h3Info.route) || S.textRoute || '';
-      // 剧本里已有分场时只是逐场照抄：别再显示「用某模型生成」，免得以为会二次创作。
-      const modelText = fromDoc ? T('scriptGenNoModel') : (model ? TF('spGenModel', { model }) : '');
-      const canRun = !!p.id && !!ep && !job && hasSource;
-      const run = async () => {
-        if (!canRun) return;
-        // 这一集已有分场时先要一次确认：场头变了的场会换 id，挂在上面的分镜会退回未分场。
-        if (filled && !armed) { setArmed(true); return; }
-        await prompt.savePending();
+      const t=uiText;
+      const [choice,setChoice]=useState({source:'auto',mode:'ai',custom:''});
+      const [result,setResult]=useState(null);
+      const [busy,setBusy]=useState(false);
+      const [armed,setArmed]=useState(false);
+      const [tab,setTabState]=useState(()=>S.genTabScript==='prompt'?'prompt':'source');
+      const invalidate=()=>{setArmed(false);setResult(null);};
+      const change=diff=>{invalidate();setChoice({...choice,...diff});};
+      const prompt=usePromptDraft('script',invalidate);
+      const chapters=arr(p.novel?.chapters);
+      const material=scriptMaterial(p,ep,choice);
+      const scenes=arr(ep.script.scenes);
+      const copy=choice.mode==='copy';
+      const hasSource=!!material.text;
+      const valid=hasSource && (!copy || material.rows.length>0);
+      const labels={auto:t('自动识别','Automatic'),full:t('完整剧本','Full screenplay'),
+        episode:TF('scriptGenSourceDoc',{n:material.no}),chapter:t('小说章节原文','Novel chapter'),
+        scenes:T('scriptGenSourceScenes'),custom:t('自定义输入','Custom text')};
+      const close=()=>{S.modal=null;emit();};
+      const setTab=v=>{setTabState(v);setArmed(false);};
+      const args=()=>({projectId:p.id,episodeId:ep.id,scriptOptions:{
+        source:choice.source,mode:choice.mode,custom:choice.source==='custom'?choice.custom:'',
+        chapter:choice.source==='chapter'?choice.chapter:undefined,
+        template:prompt.data?prompt.text:undefined,rev:S.rev}});
+      const request=async generate=>{
+        if (!valid || busy || job) return;
+        if (generate && scenes.length && !armed) {setArmed(true);return;}
+        setBusy(true);
         try {
-          await runJob('autoFill', { projectId: p.id, episodeId: ep.id, stages: ['script'], scope: 'all' });
-          toast(T('scriptGenStarted'));
-          S.modal = null;
-          emit();
-        } catch (e) { toast(String((e && e.message) || e)); }
+          if (generate && !copy) await prompt.savePending();
+          await flush();
+          if (S.project!==p || currentEpisode()!==ep || S.modal!=='scriptGen') return;
+          const input=args();
+          if (generate) {
+            if (result && result.key!==JSON.stringify(input)) throw Error(t('素材或设置已变化，请重新预览','Source changed. Preview again.'));
+            await runJob('autoFill',{...input,stages:['script'],scope:'all'});
+            toast(T('scriptGenStarted')); close();
+          } else {
+            const data=await api('previewScriptRequest',input);
+            setResult({key:JSON.stringify(input),data});
+            setTab('request');
+          }
+        } catch(e) {toast(String(e.message || e));}
+        finally {setBusy(false);}
       };
-      const counts = TF('scriptGenEntities', { n: scenes.length, s: arr(ep && ep.shots).length });
-      const actions = h(React.Fragment, null,
-        h(Btn, { onClick: close }, T('cancel')),
-        h(Btn, {
-          variant: canRun ? 'primary' : undefined,
-          disabled: !canRun || !!job, onClick: run,
-        }, job ? T('scriptGenerating') : (armed ? T('spGenArmed') : T('scriptGen'))),
-        hasSource ? null : h(Btn, { variant: 'primary', onClick: goScreenplay }, T('scriptGenGoScreenplay')),
-      );
-      const warn = h(React.Fragment, null,
-        job ? h('div', { className: 'sdp-warnbox' }, TF('scriptRunning', { msg: job.message || '' })) : null,
-        filled
-          ? h('div', { className: 'sdp-warnbox' }, fromDoc
-            ? TF('scriptGenOverwriteDoc', { n: scenes.length })
-            : TF('scriptGenOverwriteModel', { n: scenes.length }))
-          : null,
-        hasSource ? null : h('div', { className: 'sdp-warnbox' }, T('scriptGenNeedSource')),
-      );
-      return h(GenDialog, {
-        title: T('scriptGenTitle'), onClose: close, tab,
-        // 和立项 / 设定集一致：素材页排最左并默认选中——先看清这次读的是剧本还是原文。
-        tabs: [{ id: 'source', label: T('genTabSource') }, { id: 'prompt', label: T('scriptGenTabPrompt') }],
-        onTab: setTab,
-        statusText: tab === 'prompt' ? promptStatusText(prompt) : '',
-      },
-        tab === 'source'
-          ? h(StageSourceTab, {
-            source,
-            extra: h('div', { className: 'sdp-spgen-source-meta' }, counts),
-            // 剧本里已有这一集的分场时只是照抄，谈不上截断；走模型时才说明会截开头。
-            rangeNote: fromDoc ? '' : T('scriptGenRangeSource'),
-            note: !hasSource ? '' : (fromDoc ? T('scriptGenFromDocNote') : T('scriptGenFromSourceNote')),
-            preview,
-            modelText,
-            warn,
-            actions,
-          })
-          : h(React.Fragment, null,
-            h('div', { className: 'sdp-hint' }, T('scriptGenIntro')),
-            job ? h('div', { className: 'sdp-warnbox' }, TF('scriptRunning', { msg: job.message || '' })) : null,
-            h(GenPromptEditor, { prompt, label: T('scriptGenPromptLabel') }),
-            filled
-              ? h('div', { className: 'sdp-warnbox' }, fromDoc
-                ? TF('scriptGenOverwriteDoc', { n: scenes.length })
-                : TF('scriptGenOverwriteModel', { n: scenes.length }))
-              : null,
-            !hasSource
-              ? h('div', { className: 'sdp-warnbox' },
-                T('scriptGenNeedSource'),
-                h('div', { style: { marginTop: '8px' } },
-                  h(Btn, { tiny: true, onClick: () => setTab('source') }, T('genGoSource'))))
-              : null,
-            h('div', { className: 'sdp-spgen-foot' },
-              h('span', { className: 'sdp-spgen-model' }, modelText),
-              actions,
-            ),
-          ),
-      );
+      useEffect(()=>{
+        if (!armed) return;
+        const timer=setTimeout(()=>setArmed(false),4000);
+        return ()=>clearTimeout(timer);
+      },[armed]);
+      const meta=(material.chapterTitle ? material.chapterTitle+' · ' : '')+material.text.length+t(' 字符',' characters')+' · '+
+        (material.acts ? material.acts+t(' 幕',' acts') : material.rows.length+t(' 场',' scenes'))+
+        ' · '+TF('scriptGenEntities',{n:scenes.length,s:arr(ep.shots).length});
+      const picker=h(React.Fragment,null,
+        h('div',{className:'sdp-toolbar'},
+          h(Field,{label:t('素材来源','Source')},h(Select,{value:choice.source,
+            options:Object.entries(labels).map(([value,label])=>({value,label})),
+            onChange:source=>change({source,chapter:source==='chapter' ? String((chapters.find(c=>c.index===material.no)||chapters[0])?.index || '') : undefined})})),
+          choice.source==='chapter' && chapters.length>0 && h(Field,{label:t('章节','Chapter')},
+            h(Select,{value:choice.chapter,options:chapters.map(c=>({value:String(c.index),label:c.index+' · '+c.title})),onChange:chapter=>change({chapter})})),
+          h(Field,{label:t('生成方式','Method')},h(Select,{value:choice.mode,onChange:mode=>change({mode}),
+            options:[{value:'ai',label:t('AI 智能分场','AI scene breakdown')},{value:'copy',label:t('按原有结构拆分（不调用模型）','Extract scenes without AI')}]}))),
+        choice.source==='custom' && h(TextArea,{value:choice.custom,rows:5,placeholder:t('粘贴素材，仅用于本次分场','Paste source for this run'),onChange:custom=>change({custom})}));
+      const warn=h(React.Fragment,null,
+        job && h('div',{className:'sdp-warnbox'},TF('scriptRunning',{msg:job.message||''})),
+        scenes.length>0 && h('div',{className:'sdp-warnbox'},t('这一集已有 '+scenes.length+' 场。确认后会覆盖分场。场数和对应场头不变时沿用原绑定，其余旧分镜会解除场次关联。','This replaces existing scenes. Changed headings or counts may detach shots.')),
+        !valid && h('div',{className:'sdp-warnbox'},!hasSource?t('这一集还没有可读的原文，请切换素材来源或粘贴正文。','No source. Select another source or paste text.'):t('没有识别到带正文的场或幕，请改用 AI 智能分场。','No scene headings with text. Use AI.')));
+      const actions=h(React.Fragment,null,h(Btn,{onClick:close},T('cancel')),
+        !hasSource && h(Btn,{onClick:()=>{S.stage='screenplay';close();}},T('scriptGenGoScreenplay')),
+        h(Btn,{disabled:!valid||busy||!!job,onClick:()=>request(false)},copy?t('预览拆分结果','Preview scenes'):t('预览最终请求','Preview request')),
+        h(Btn,{variant:'primary',disabled:!valid||busy||!!job,onClick:()=>request(true)},job?T('scriptGenerating'):armed?T('spGenArmed'):T('scriptGen')));
+      const modelText=copy?T('scriptGenNoModel'):t('AI 分场可能产生费用','AI charges may apply');
+      const preview=result?.data;
+      const view=preview?.request;
+      return h(GenDialog,{title:T('scriptGenTitle'),onClose:close,tab,onTab:setTab,
+        tabs:[{id:'source',label:T('genTabSource')},{id:'prompt',label:T('scriptGenTabPrompt')},
+          ...(result?[{id:'request',label:copy?t('拆分结果','Scenes'):t('最终请求','Request')}]:[])],
+        statusText:tab==='prompt'?promptStatusText(prompt):''},
+        tab==='source' ? h(StageSourceTab,{source:{label:labels[material.key],meta},extra:picker,
+          preview:material.text,rangeNote:'',note:copy?t('仅提取带正文的场或幕，生成前可预览。','Only scenes with text are extracted.'):t('使用所选素材、立项、画风、设定集和资产清单。','Uses selected text, brief, style, bible and assets.'),
+          warn,modelText,actions})
+        : h(React.Fragment,null,
+          tab==='request' && preview ? h('div',{className:'sdp-spgen-preview-body',style:{overflow:'auto',flex:1}},
+            h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},view?
+              'System · '+view.system.length+'\n'+view.system+'\n\nUser\n'+view.prompt+'\n\nmaxTokens = '+view.maxTokens+' · temperature = '+view.temperature
+              : arr(preview.rows).map((s,i)=>(i+1)+' · '+s.heading+'\n'+s.body).join('\n\n')))
+          : h(React.Fragment,null,h('div',{className:'sdp-hint'},t('AI 分场使用此共享模板，修改会自动保存。原文拆分不使用模板。','Shared AI template. Edits autosave. Local extraction ignores this template.')),
+            h(GenPromptEditor,{prompt,label:T('scriptGenPromptLabel')})),
+          warn,h('div',{className:'sdp-spgen-foot'},h('span',{className:'sdp-spgen-model'},modelText),actions)));
     }
+
 
     // 导入后的自动完善阶段：顺序与宿主 autofill.js 一致，标签沿用左侧阶段栏的叫法。
     const NOVEL_AUTOFILL_STAGES = [
@@ -8800,8 +9393,11 @@ const CSS_DSH = `
         S.modal === 'screenplayGen' ? h(ScreenplayGenModal) : null,
         S.modal === 'briefGen' ? h(BriefGenModal) : null,
         S.modal === 'bibleGen' ? h(BibleGenModal) : null,
+        S.modal === 'variantBatch' && S.project ? h(VariantBatchModal,{project:S.project}) : null,
+        S.modal === 'variantReport' && S.variantReport?.projectId===S.project?.id ? h(VariantBatchModal,{project:S.project,report:S.variantReport}) : null,
+        S.modal === 'newScene' && currentEpisode() ? h(NewSceneModal,{project:S.project,ep:currentEpisode()}) : null,
         S.modal === 'assetGen' ? h(AssetGenModal) : null,
-        S.modal === 'scriptGen' ? h(ScriptGenModal) : null,
+        S.modal === 'scriptGen' && currentEpisode() ? h(ScriptGenModal,{key:currentEpisode().id}) : null,
         S.modal === 'novel' ? h(NovelModal) : null,
         S.modal === 'manage' ? h(ManageModal) : null,
         S.modal === 'assetPick' ? h(AssetPickerModal) : null,
@@ -8877,9 +9473,9 @@ const CSS_DSH = `
         } catch { /* 旧 runner 没有右栏页签槽位 */ }
         if (typeof window !== 'undefined' && window.__SDP_TEST__) {
           window.__SDP_TEST_API__ = {
-            Page, PanelRoot, ScreenplayStage, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
+            api, Page, PanelRoot, ScreenplayStage, BriefStage, BibleStage, AssetsStage, ScriptStage, ShotsStage, FinalStage,
             StageHead, Rail, checkStage, demoProject, currentEpisode, S, replaceProject, emit,
-            episodePlan, speechText, refreshJobs, assetBatchPlan, shotPromptText,
+            episodePlan, speechText, refreshJobs, assetBatchPlan, scriptMaterial, variantPlan, runVariants, VariantBatchModal, insertScene, NewSceneModal, optimizeAssetStyles, shotPromptText,
             shotEditKey, RequestPreview, shotOptimizeQueue, shotReview, ReviewPanel, spaceChoices, SpaceChoice, layoutPrompt,
             runOptimizeAll,
             assetCodeMap, topAssets, libraryAssets, cardVariants, addVariantCard, isVariantAsset,

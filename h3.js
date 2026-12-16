@@ -1,3 +1,5 @@
+import {fidelity} from './fidelity.js';
+import {sceneGuide, coverageIssue, voiceBindings} from './scene-guide.js';
 import { instructions, cutIssue, planFor, actionText, draftIssue } from './h3-prompt.js';
 /**
  * 小说 → 漫剧老李（forest-laoli-h3）→ 项目的生成器。
@@ -30,28 +32,18 @@ export function dialogueFloor(text) {
 
 // 先区分画面与人声。动作描述按节拍计，不按字数计；人声可与画面同步。
 export function planSegments(body) {
-  const spoken = [];
-  let beats = 0;
-  const visual = /^(?:动作|场面|场景|画面|环境|布景|时间|地点|人物|角色设定|服装|灯光|光线|光影|景别|镜头|机位|运镜|转场|出场|道具|特效|音效|音乐|拟音|字幕|屏幕|备注|描述|视觉|构图|氛围|背景|action\b|visual\b|camera\b|sfx\b)/i;
-  for (const raw of str(body).split(/\r?\n/)) {
-    const line = raw.replace(/^\s*[-*#>•\s]+/,'').replace(/\*\*/g,'').trim();
-    if (!line) continue;
-    const tag = line.match(/^([^：:\n]{1,40})[：:]\s*(.*)$/);
-    const label = tag && tag[1].replace(/[（(][^）)]*[）)]/g,'').trim();
-    const parts = [...line.matchAll(/<d>([\s\S]*?)<\/d>/gi)];
-    if (parts.length) spoken.push(...parts.map(m=>m[1]));
-    else if (label && !visual.test(label) && !/[，。；、！？,;!?]/.test(label) &&
-             (/^(?:旁白|画外音|对白|台词|独白|解说|配音|VO\b)/i.test(label) || label.length <= 12)) {
-      spoken.push(tag[2].replace(/[（(][^）)]*[）)]/g,''));
-    } else {
-      const action = label && visual.test(label) ? tag[2] : line;
-      beats += action.split(/[。！？；;!?]+/).filter(x=>x.trim()).length;
-    }
-  }
-  const speech = dialogueFloor(spoken.map(t=>'<d>'+t+'</d>').join(''));
+  const {lines,actions}=fidelity.parse(body);
+  const speech=dialogueFloor(lines.map(l=>'<d>'+l.text+'</d>').join(''));
+  // Count distinct clauses in action-dense sentences. Repeated static details
+  // should not force additional clips. A recommendation is never a minimum.
+  const clauses=new Set(actions.flatMap(a=>a.split(/[，,]/)).map(a=>a.trim()).filter(Boolean));
+  const active=[...clauses].filter(c=>/冲|跳|跃|转身|撞|踢|刺|斩|举|抬|推|拉|掷|摔|坠|碎|裂|退|踏|扑|挥|爆|睁|消失|静止|停下|停[止住]|闪回|白光|切成|吞没|掠过/.test(c));
+  const beats=Math.max(actions.length,active.length);
   const speechParts = Math.max(1, Math.ceil((speech - 2) / 9));
   const count = Math.max(speechParts, Math.ceil(beats / 5));
-  return { count, max: count === 1 ? 1 : count + 1 };
+  const complex=active.length>=4 || (actions.length>=3 && lines.length>=2)
+    || clauses.size>=7 || actions.some(x=>/闪回|骤然|瞬间|转场|切黑|黑场/.test(x));
+  return {count,max:count===1 ? (complex?2:1) : count+1};
 }
 
 export function segmentGuide({count,max}) {
@@ -73,15 +65,7 @@ export function mainSceneImage(project, asset, reservedId) {
 }
 
 export function narrationLines(body) {
-  const lines = [];
-  for (const line of str(body).split(/\r?\n/)) {
-    const m = line.replace(/\*\*/g,'').match(/^\s*[-•#\s]*(?:旁白|解说(?:词)?|画外音|narrator|V\.?O\.?)\s*(?:[（(【][^）)】]*[）)】])?\s*[：:]\s*(.+)$/i);
-    if (m) {
-      const words = m[1].trim().replace(/^<d>\s*(?:\[Chinese\])?\s*|<\/d>$/gi,'').replace(/^“(.*)”$/,'$1').trim();
-      if (words) lines.push(words);
-    }
-  }
-  return lines;
+  return fidelity.parse(body).lines.filter(l=>l.off).map(l=>l.text);
 }
 
 export function narrationGuide(body) {
@@ -108,7 +92,8 @@ export function ensureNarration(body, shots, sixMode=false) {
   const prompts = shots.map(s => str(sixMode ? (s?.six?.detailed_description||s?.six?.integrated_multimodal_description) : s?.videoPrompt));
   const spoken = prompts.flatMap(t => [...t.matchAll(/<d>\s*(?:\[Chinese\])?\s*([\s\S]*?)<\/d>/gi)].map(m=>m[1].trim()));
   const clean = x=>x.replace(/<scenetrans>/gi,'').replace(/[\s\p{P}]/gu,'');
-  if (!spoken.length && shots.length===1 && prompts[0].trim()) {
+  const source=fidelity.parse(body).lines;
+  if (!spoken.length && shots.length===1 && prompts[0].trim() && source.every(l=>l.off && l.name===source[0].name)) {
     const text = prompts[0];
     const at = text.search(/^\s*(?:overall_soundscape|non_diegetic_music)\s*:/im);
     const pos = at < 0 ? text.length : at;
@@ -249,7 +234,7 @@ export function rewriteIssue(before, after, duration) {
   return '';
 }
 
-export const rewriteGuide = '原稿六字段标题、分行和顺序不变，普通正文不转格式。所有时间码逐字保留且归属原镜头，不增删、不挪动。逐字保留 Screen direction: 所在行及镜头之间的运动方向。保留原有旁白的 off-screen narrator 标记，不能改为画内角色发言。保留段内所有 [Shot N]、切镜顺序及原有镜头数量；段内可多镜头，总长最多11秒。逐字保留每个 <d> 台词块及其说话人，按原顺序原样保留 Subject、Picture、Audio 编号及 (S1) 等标记。沿用原有字段结构、人物外观、服装与空间关系。只润色已有表演和发声，不给空镜加人，不新增动作或强制定格。保留动作起点与落点。';
+export const rewriteGuide = '逐镜保留环境地标、景深、光源方向、人物轮廓光和道具反射，尤其不能删掉近景的场景线索。保留明确的换景、闪回、黑场与白光转场。原稿六字段标题、分行和顺序不变，普通正文不转格式。所有时间码逐字保留且归属原镜头，不增删、不挪动。逐字保留 Screen direction: 所在行及镜头之间的运动方向。保留原有旁白的 off-screen narrator 标记，不能改为画内角色发言。保留段内所有 [Shot N]、切镜顺序及原有镜头数量；段内可多镜头，总长最多11秒。逐字保留每个 <d> 台词块及其说话人，按原顺序原样保留 Subject、Picture、Audio 编号及 (S1) 等标记。沿用原有字段结构、人物外观、服装与空间关系。只润色已有表演和发声，不给空镜加人，不新增动作或强制定格。保留动作起点与落点。';
 
 const SCRIPT_MARK = 'H3:SCRIPT';
 const SHOTS_MARK = 'H3:SHOTS';
@@ -445,6 +430,7 @@ export function buildShotsUser({ scene, sceneNo, sceneCount, characters, assets,
   lines.push('</scene>');
   lines.push('');
   lines.push(segmentGuide(planSegments(scene.body)) + narrationGuide(scene.body) + travelGuide(scene.body));
+  lines.push(sceneGuide(fidelity.parse(scene.body)));
   lines.push('可用参考主体（refs 只能从这里选；名字必须原样复制）：');
   characters.forEach((c) => lines.push('- ' + c.name + '（角色）' + (c.desc ? '：' + c.desc : '')));
   assets.forEach((a) => lines.push('- ' + a.name + '（' + (a.kind === 'scene' ? '场景' : a.kind === 'prop' ? '道具' : '参考') + '）'));
@@ -633,12 +619,22 @@ function applyPack(p, episodeId, pack, sceneShots, { aspect }) {
         const asset = p.assets.find((a) => a.kind === 'voice' && a.name === str(name).trim() && a.audioFile);
         if (asset && voiceIds.indexOf(asset.id) < 0 && voiceIds.length < 3) { voiceIds.push(asset.id); voiceSpeakers.push(raw.voiceSpeakers?.[i]); }
       });
-      const narrator = isNarrated(action) && narratorCard(p);
-      if (narrator && !voiceIds.includes(narrator.id)) {
-        if(voiceIds.length>=3) throw Error('旁白音色没有空位，请检查本段音色');
-        voiceIds.push(narrator.id);
+      const script=fidelity.parse(ep.script.scenes[sceneIndex]?.body);
+      const events=fidelity.events(action).map(e=>({...e,line:script.lines.find(l=>fidelity.clean(l.text)===fidelity.clean(e.text))})).filter(e=>e.line);
+      const needed=voiceBindings(events,p.assets.filter(a=>a.audioFile),narratorCard(p));
+      if(needed.length===1 && events.every(e=>e.line.name===events[0].line.name) && needed[0].asset.audioFile) {
+        voiceIds.length=0;
+        voiceSpeakers.length=0;
       }
-      shots.push(planFor({...raw,voiceSpeakers,narratorId:narrator?.id},{
+      for (const {asset,id} of needed) {
+        if(!asset.audioFile) continue;
+        const at=voiceIds.indexOf(asset.id);
+        if(at>=0) { if(id) voiceSpeakers[at]=id; continue; }
+        if(voiceIds.length>=3) throw Error('音色没有空位，请检查本段音色');
+        voiceIds.push(asset.id);
+        voiceSpeakers.push(id);
+      }
+      shots.push(planFor({...raw,voiceSpeakers},{
         id: uid('sh'),
         no: shots.length + 1,
         sceneId: sceneIds[sceneIndex] || '',
@@ -756,17 +752,24 @@ export async function generateH3(store, { projectId, count, episodeId, askModel,
         }),
         maxTokens: 8000,
       };
+      const script=fidelity.parse(sceneList[si].body);
+      const contentIssue=shots=>{
+        const texts=shots.map(s=>sixPromptText(normalizeSix(s?.six)));
+        return fidelity.compare(script,texts).issues.map(x=>x.reason).join('、') || coverageIssue(script,shots,texts);
+      };
       const invalid = result => !arr(result?.shots).length || result.shots.length > max ||
         ensureNarration(sceneList[si].body, result.shots, true) ||
         ensureTravel(sceneList[si].body, result.shots, true) ||
-        result.shots.some(shot => {
+        contentIssue(result.shots) || result.shots.some(shot => {
           const text=sixPromptText(normalizeSix(shot?.six));
           return !text || segmentIssue(text,shot.duration) || draftIssue(text,arr(shot.refs).length,arr(shot.voices).length,shot.voiceSpeakers);
         });
       let out = await askJson(askModel, request);
-      if (invalid(out)) {
-        out = await askJson(askModel, { ...request, user: request.user + '\n请核对素材、镜号、发声与字段结构，有图六字段，无图三字段。最多' + max + '段，每段最多11秒、36字对白，允许段内切镜。' });
-        if (invalid(out)) throw new Error('第' + (si + 1) + '场结构、引用或时长不合格，每段最多11秒');
+      const issue=invalid(out);
+      if (issue) {
+        out = await askJson(askModel, { ...request, user: request.user + (typeof issue==='string'?'\n'+issue:'') + '\n请核对素材、镜号、发声与字段结构，有图六字段，无图三字段。最多' + max + '段，每段最多11秒、36字对白，允许段内切镜。' });
+        const failed=invalid(out);
+        if (failed) throw new Error('第' + (si + 1) + '场结构、引用或时长不合格，每段最多11秒'+(typeof failed==='string'?'：'+failed:''));
       }
       sceneShots.push({ scene: si + 1, shots: arr(out && out.shots) });
     }

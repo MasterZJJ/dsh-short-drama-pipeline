@@ -3,6 +3,7 @@
  * server-render every stage, the modals, bible binding, lightbox and audio in zh/en.
  */
 import fs from 'node:fs';
+import {scriptMaterial} from '../screenplay.js';
 import vm from 'node:vm';
 import path from 'node:path';
 import React from 'react';
@@ -73,6 +74,7 @@ if (!registered.some((r) => r.opts && r.opts.id === 'short-drama-pipeline')) thr
 
 const api = window.__SDP_TEST_API__;
 if (!api) throw new Error('test API missing');
+if (api.scriptMaterial.toString().replace(/^    /gm,'')!==scriptMaterial.toString()) throw Error('client and host material selectors differ');
 const demo = api.demoProject();
 demo.id = 'pr_smoke';
 demo.rev = 1;
@@ -959,10 +961,11 @@ api.S.hostVersion = '0.41.0';
 api.S.h3Info = { model: true, skill: true, route: 'deepseek/deepseek-flash' };
 api.S.stage = 'script';
 const scriptH3 = render('script h3 button');
+if (!scriptH3.includes('预览分镜请求')) throw Error('scene request preview missing');
 if (!scriptH3.includes('漫剧老李生成')) throw new Error('per-episode H3 button missing');
 // 0.41：分场剧本每一场的场头都能单独「生成分镜」（一场多段、一段一个镜头）
 const scriptScenes = demo.episodes[0].script.scenes;
-if ((scriptH3.match(/生成分镜/g) || []).length !== scriptScenes.length) {
+if ((scriptH3.match(/>生成分镜<\/button>/g) || []).length !== scriptScenes.length) {
   throw new Error('every scene needs its own generate-shots button');
 }
 if (!scriptH3.includes('段分镜')) throw new Error('scene foot must show how many shots the scene has');
@@ -1003,7 +1006,7 @@ if (scriptGenSource.indexOf('素材') > scriptGenSource.indexOf('分场提示词
   throw new Error('scene script source tab must sit left of the prompt tab');
 }
 for (const label of [
-  '剧本 · 第1集', '本集剧本里有 2 场', '这一集现有：' + scriptScenes.length + ' 场', '第1场 夜·出租屋玄关',
+  '完整剧本', '2 场', 'AI 智能分场','预览最终请求','按原有结构拆分','自定义输入', '这一集现有：' + scriptScenes.length + ' 场', '第1场 夜·出租屋玄关',
   '苏晚推门进来', '正文预览（只读）', '这一集已有 ' + scriptScenes.length + ' 场',
 ]) {
   if (!scriptGenSource.includes(label)) throw new Error('scene script source missing: ' + label);
@@ -1026,6 +1029,8 @@ const scriptCleanOpen = elementLog.filter((el) => el && el.props
 scriptCleanOpen.props.onClick();
 elementLog.length = 0;
 render('modal script clean');
+const previewScriptButton=elementLog.find(el=>el.props?.children==='预览最终请求' && typeof el.props.onClick==='function');
+if (!previewScriptButton) throw Error('script preview button missing');
 const scriptCleanRun = elementLog.filter((el) => el && el.props
   && el.props.children === '生成分场剧本' && el.props.variant === 'primary'
   && typeof el.props.onClick === 'function').pop();
@@ -1040,10 +1045,13 @@ sandbox.fetch = async (url, opts) => {
     : { ok: true };
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 };
+await previewScriptButton.props.onClick({});
+if (scriptCalls.some(c=>c.method==='autoFill') || !scriptCalls.some(c=>c.method==='previewScriptRequest')) throw Error('preview must not generate');
 await scriptCleanRun.props.onClick({});
 sandbox.fetch = scriptFetch;
 const scriptRpc = scriptCalls.find((c) => c.method === 'autoFill');
-if (!scriptRpc) throw new Error('scene script dialog action must call autoFill');
+if (!scriptRpc || scriptRpc.args.scriptOptions.mode!=='ai' || scriptRpc.args.scriptOptions.source!=='auto') throw new Error('scene script dialog must default to AI with automatic source');
+if (JSON.stringify(scriptRpc.args.scriptOptions)!==JSON.stringify(scriptCalls.find(c=>c.method==='previewScriptRequest').args.scriptOptions)) throw Error('preview and generation options differ');
 if (JSON.stringify(scriptRpc.args.stages) !== JSON.stringify(['script'])) throw new Error('scene script dialog must run only the script stage');
 if (scriptRpc.args.episodeId !== demo.episodes[0].id) throw new Error('scene script dialog must target the open episode');
 if (!(api.S.jobs || []).some((j) => j.kind === 'autofill' && j.id === 'job_test_script')) throw new Error('scene script job must be tracked');
@@ -1073,8 +1081,8 @@ demo.screenplay = { text: '# 《演示》剧本\n\n## 第1集 · 门缝\n\n只�
 api.S.modal = 'scriptGen';
 api.S.genTabScript = 'source';
 const scriptProse = render('modal script prose source');
-if (!scriptProse.includes('剧本里这一集只有正文')) throw new Error('scene script prose source hint missing');
-if (!scriptProse.includes('按原文重写')) throw new Error('scene script prose overwrite must use the model wording');
+if (!scriptProse.includes('只有一段散文，没有分场。')) throw new Error('scene script prose source hint missing');
+if (!scriptProse.includes('确认后会覆盖分场')) throw new Error('scene script prose overwrite must use the model wording');
 demo.screenplay = scriptProseSaved;
 // 没有可读原文（没有分场、没有剧本、没有小说）：素材页拦住并给「去剧本页」。
 demo.screenplay.text = '';
@@ -1102,6 +1110,19 @@ const scriptShotsRunning = render('script scene shots running');
 if (!scriptShotsRunning.includes('生成中 50%')) throw new Error('scene button must show the shots job progress');
 api.S.jobs = [];
 // 不置灰、也不拿页面缓存的 h3Info / hostVersion 做前置判断：点下去直接请求宿主（那是权威）。
+const recent={id:'job_recovery',kind:'autofill',projectId:demo.id,episodeId:demo.episodes[0].id,targetId:'episodeShots',
+  status:'done',report:{total:3,saved:1,failed:[{id:'bad',no:2,error:'切点校验失败'}],remaining:['last'],replace:true}};
+const singleFailure={...recent,id:'one',kind:'shots',targetId:scriptScenes[0].id,status:'failed',error:'动作摘录未匹配',report:null};
+api.S.jobs=[singleFailure];
+if(!render('single failure').includes('动作摘录未匹配')) throw Error('missing single scene error');
+api.S.jobs=[{...singleFailure,status:'done',error:''},singleFailure];
+if(render('recovered scene').includes('动作摘录未匹配')) throw Error('stale single scene error');
+api.S.jobs=[recent];
+const recovered=render('recovery actions');
+for(const label of ['一键重试失败场次','继续未完成场次','切点校验失败','分镜任务详情']) if(!recovered.includes(label)) throw Error('missing '+label);
+api.S.jobs=[{...recent,status:'running',message:'2/3'}];
+if(!render('stop action').includes('停止生成')) throw Error('missing stop action');
+api.S.jobs=[];
 const savedSceneShots = demo.episodes[0].shots.slice();
 demo.episodes[0].shots = [];
 api.S.h3Info = { model: false, skill: false };
@@ -1124,6 +1145,11 @@ sandbox.fetch = async (url, opts) => {
       : { ok: true };
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 };
+const everyShot=elementLog.find(el=>el.props?.children==='一键生成所有分镜' && el.props.onClick);
+if (!everyShot || everyShot.props.disabled) throw Error('missing episode shots action');
+await everyShot.props.onClick();
+const episodeCall=sceneRpcCalls.find(c=>c.method==='episodeShots');
+if (!episodeCall || episodeCall.args.episodeId!==demo.episodes[0].id || episodeCall.args.replace!==false) throw Error('incorrect episode generation target');
 await sceneShotBtn.props.onClick({});
 sandbox.fetch = realFetch;
 const sceneRpc = sceneRpcCalls.find((c) => c.method === 'sceneShots');
@@ -1733,7 +1759,7 @@ assertQC.equal(qcReport.count,2);
 assertQC.equal(qcReport.seconds,8);
 const qcText = JSON.stringify(qcReport);
 for (const word of ['第 1 段相同','预计需 5 秒','超出绑定范围','角色参考图','未绑定参考音色','拿上钥匙','没有分镜']) assertQC.ok(qcText.includes(word),word);
-assertQC.ok(!qcText.includes('明天早上'));
+assertQC.ok(qcText.includes('重复台词 · 林雨「明天早上我们一起回家。」'));
 assertQC.equal(api.shotReview(qcProject,qcEp,'batch',false).count,1);
 assertQC.equal(api.shotReview(qcProject,qcEp,'s1',false).rows.length,1);
 assertQC.equal(JSON.stringify(qcEp),qcSnapshot);
@@ -1800,3 +1826,134 @@ const previewHtml=renderToString(React.createElement(api.RequestPreview,{project
 }}));
 for(const label of ['街区','Audio 1','S2','右侧','向左','举起手机。','Ref2VA']) if(!previewHtml.includes(label))throw Error('preview missing '+label);
 console.log('REQUEST PREVIEW OK');
+
+{
+  const cards = [
+    {id:'variant', parentId:'main', kind:'variant', prompt:'draft'},
+    {id:'voice', kind:'voice', prompt:'voice'},
+    {id:'final', kind:'final', prompt:'video'},
+    {id:'empty', kind:'character', prompt:''},
+    {id:'main', kind:'prop', prompt:'old', imageFile:'keep.png'},
+    {id:'edit', kind:'scene', prompt:'original'},
+  ];
+  const p = {id:'style-test', assets:cards, bible:{styleAnchor:'ink'}};
+  Object.assign(api.S, {project:p,dirty:false,saving:false,conflict:null});
+  const ids = [];
+  let saves = 0;
+  sandbox.fetch = async (_,opts) => {
+    const {method,args} = JSON.parse(opts.body);
+    if (method === 'assetStylePreview') {
+      ids.push(args.assetId);
+      if (args.assetId === 'edit') cards[5].prompt = 'manual';
+    } else if (method === 'projectSave') saves++;
+    return {ok:true,text:async()=>JSON.stringify({rev:saves+1,text:'ink '+args.assetId})};
+  };
+  await api.optimizeAssetStyles(p);
+  assertQC.deepEqual(ids,['main','edit','variant']);
+  assertQC.equal(saves,2);
+  assertQC.equal(cards[4].imageFile,'keep.png');
+  assertQC.deepEqual(cards.map(c=>c.prompt),['ink variant','voice','video','','ink main','manual']);
+  console.log('BATCH STYLE OK');
+}
+{
+  const m={id:'m',name:'Room',kind:'scene',imageFile:'room.png'};
+  const v=(id,refIds,more={})=>({id,kind:'variant',name:id,parentId:'m',prompt:'draw',refIds,...more});
+  const p={id:'v',name:'Test',rev:1,episodes:[],bible:{},assets:[m,v('top',['m','flat','reverse']),v('reverse',['m','flat']),v('flat',['m']),
+    v('other',[]),v('old',[],{imageFile:'keep.png'}),v('empty',[],{prompt:''}),v('cycle',['cycle'])]};
+  const ep={id:'e',title:'Demo',script:{scenes:[{id:'left'},{id:'right'}]},shots:[{sceneId:'right',videoFile:'video.mp4'}]};
+  p.episodes.push(ep);
+  const row=api.insertScene(ep,{body:'  cut  ',sceneAssetId:'m'},'a:left');
+  assertQC.equal(ep.script.scenes[1],row);
+  assertQC.equal(row.body,'cut');
+  assertQC.equal(api.spaceChoices(p,row).parent.id,'m');
+  assertQC.equal(ep.script.scenes[2].no,3);
+  assertQC.equal(ep.shots[0].sceneId,'right');
+  assertQC.equal(ep.shots[0].videoFile,'video.mp4');
+  assertQC.equal(api.insertScene(ep,{body:'x'},'b:left'),ep.script.scenes[0]);
+  assertQC.equal(api.insertScene(ep,{body:'y'},'end'),ep.script.scenes.at(-1));
+  assertQC.equal(api.insertScene(ep,{body:'z'},'a:missing'),null);
+  const plan=api.variantPlan(p,['scene'],false);
+  assertQC.equal(plan.ordered.map(x=>x.id).join(','),'flat,reverse,top,other');
+  assertQC.equal(plan.blocked.length,2);
+  assertQC.equal(api.variantPlan(p,['scene'],true).ordered.length,5);
+  assertQC.equal(api.variantPlan(p,['prop'],true).count,0);
+  Object.assign(api.S,{project:p,episodeId:'e',modal:'',rev:1,busy:{},dirty:false,conflict:null});
+  for (const Component of [api.NewSceneModal,api.VariantBatchModal]) {
+    assertQC.ok(renderToString(React.createElement(Component,{project:p,ep})).includes('dialog'));
+  }
+  const calls=[];
+  sandbox.fetch=async(_,opts)=>{
+    const {method,args}=JSON.parse(opts.body);
+    let result={settings:{image:{baseUrl:'mock',model:'mock'}}};
+    if (method==='assetGenerate'){
+      calls.push(args.assetId);
+      if (calls.length===1) result={error:'test failure'};
+      else {
+        const next=JSON.parse(JSON.stringify(api.S.project));
+        const asset=next.assets.find(a=>a.id===args.assetId);
+        asset.imageFile=asset.id+'.png'; next.rev++;
+        result={project:next,asset};
+      }
+    }
+    return {ok:true,text:async()=>JSON.stringify(result)};
+  };
+  await api.runVariants(p,plan,false);
+  assertQC.equal(calls.join(','),'flat,other');
+  assertQC.equal(api.S.variantReport.failed.length,1);
+  assertQC.equal(api.S.variantReport.skipped.length,4);
+  const retry=api.variantPlan(api.S.project,['scene'],false,['flat']);
+  await api.runVariants(api.S.project,retry,false);
+  assertQC.equal(calls.join(','),'flat,other,flat');
+  await api.runVariants(api.S.project,api.variantPlan(api.S.project,['scene'],false),false);
+  assertQC.equal(calls.join(','),'flat,other,flat,reverse,top');
+  const stopRun=api.runVariants(api.S.project,api.variantPlan(api.S.project,['scene'],true),true);
+  api.S.batch.stop=true;
+  await stopRun;
+  assertQC.equal(api.S.variantReport.left,5);
+  assertQC.equal(calls.length,5);
+  console.log('VARIANT BATCH + SCENE INSERT OK');
+}
+
+{
+  const scenes=[{id:'before',heading:'前厅',body:'阿禾：你来啦。'},
+    {id:'after',heading:'后院',body:'空灵女声：「晚安。」\n天空亮如白昼。'}];
+  const shots=[{id:'one',sceneId:'before',duration:6,videoPrompt:'[Shot 1] (S1) <d>你来啦。</d>'},
+    {id:'two',sceneId:'after',duration:7,videoPrompt:'[Shot 1] Close. (S1) <d>你来啦。</d>'}];
+  const report=api.shotReview(qcProject,{script:{scenes},shots},'all',false);
+  assertQC.ok(report.rows.some(r=>r.id==='two' && r.title.includes('第 2 段') && r.issues.some(t=>t.includes('串入第1场'))));
+  assertQC.match(JSON.stringify(report),/漏台词 · 空灵女声「晚安。/);
+  assertQC.match(JSON.stringify(report),/天空亮如白昼/);
+  console.log('SCENE REVIEW OK');
+}
+
+{
+  const originalFetch=sandbox.fetch;
+  try {
+    const payload={status:'failed',error:'A3 校验失败',traces:[{calls:[{raw:'original draft'}]}]};
+    sandbox.fetch=async()=>({ok:true,text:async()=>JSON.stringify(payload)});
+    const details=await api.api('shotTaskDetails',{});
+    assertQC.equal(details.traces[0].calls[0].raw,'original draft');
+    await assertQC.rejects(api.api('previewSceneShots',{}),/校验失败/);
+    sandbox.fetch=async()=>({ok:false,text:async()=>JSON.stringify({error:'任务记录已清理'})});
+    await assertQC.rejects(api.api('shotTaskDetails',{}),/已清理/);
+    sandbox.fetch=async()=>({ok:true,text:async()=>JSON.stringify({error:'记录不存在'})});
+    await assertQC.rejects(api.api('shotTaskDetails',{}),/记录不存在/);
+  } finally {sandbox.fetch=originalFetch;}
+  console.log('FAILED TASK DETAILS OK');
+}
+
+{
+  const outside=api.layoutPrompt(layoutOriginal,2,'户外森林');
+  assertQC.match(outside,/terrain, landmarks/);
+  assertQC.doesNotMatch(outside,/room geometry/);
+  assertQC.equal(api.layoutPrompt(outside,0),layoutOriginal);
+  const scene={id:'world',kind:'scene',name:'云海'};
+  const view={id:'sky',kind:'variant',parentId:'world',imageFile:'sky.png'};
+  const clip={id:'test',refIds:['sky','c'],duration:8,
+    videoPrompt:'[Shot 1] Wide. [Shot 2] At 00:02.000, medium close-up on the traveler.'};
+  const check=t=>api.shotReview({assets:[...qcProject.assets,scene,view]},{shots:[{...clip,videoPrompt:t}]},'all',false);
+  assertQC.match(JSON.stringify(check(clip.videoPrompt)),/镜头 2 · 近景/);
+  assertQC.equal(check(clip.videoPrompt+' Soft clouds in the background, warm rim light.').rows.length,0);
+  assertQC.equal(check(clip.videoPrompt+' Fade to black.').rows.length,0);
+  console.log('SHOT ENVIRONMENT REVIEW OK');
+}
